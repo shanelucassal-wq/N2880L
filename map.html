@@ -586,11 +586,15 @@ function wake() { try { if (navigator.wakeLock) navigator.wakeLock.request('scre
 wake(); document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') wake(); });
 
 // ---------- traffic (internet only) ----------
-var trafficOn = true, trafLayer = L.layerGroup().addTo(map), trafTime = 0, trafErr = '';
+try { localStorage.removeItem('n2880l_map_faTraffic'); } catch (e) {}
+var trafficOn = true, trafLayer = L.layerGroup().addTo(map), trafTime = 0, trafErr = '', trafficApi = 'traffic2', trafSrc = '';
 function toggleTraffic() { trafficOn = !trafficOn; $('bTraffic').classList.toggle('on', trafficOn); if (!trafficOn) trafLayer.clearLayers(); else pollTraffic(); }
 function pollTraffic() {
   if (!trafficOn || !me || !API || !TOKEN || !navigator.onLine) { setStatus(); return; }
-  fetch(API + '?api=traffic&t=' + TOKEN + '&lat=' + me.lat.toFixed(3) + '&lon=' + me.lon.toFixed(3) + '&r=25').then(function (r) { return r.json(); }).then(function (d) {
+  var q = '&lat=' + me.lat.toFixed(3) + '&lon=' + me.lon.toFixed(3) + '&r=30';
+  fetch(API + '?api=' + trafficApi + '&t=' + TOKEN + q).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.error === 'unknown request' && trafficApi === 'traffic2') { trafficApi = 'traffic'; return; }   // older server code: use the original source
+    if (d.sources) trafSrc = d.sources.join(', ');
     if (d.error) { trafErr = d.error; setStatus(); return; }
     trafErr = ''; trafTime = Date.now(); trafLayer.clearLayers();
     (d.ac || []).forEach(function (a) {
@@ -606,7 +610,7 @@ function pollTraffic() {
     setStatus();
   }).catch(function () { trafErr = 'no connection'; setStatus(); });
 }
-setInterval(pollTraffic, 8000);
+setInterval(pollTraffic, 10000);
 setInterval(function () { if (trafficOn && trafTime && Date.now() - trafTime > 45000) { trafLayer.eachLayer(function (l) { if (l.setOpacity) l.setOpacity(0.35); }); } }, 5000);
 
 // ---------- radar ----------
@@ -617,7 +621,7 @@ setInterval(function () { if (radarOn && navigator.onLine) radar.setUrl(RADAR + 
 function setStatus(msg) {
   var s = [];
   s.push(navigator.onLine ? 'Online' : 'OFFLINE: saved charts only');
-  if (trafficOn) s.push(!API ? 'Traffic: set up the public link' : trafErr ? 'Traffic: ' + trafErr : trafTime ? 'Traffic ' + Math.round((Date.now() - trafTime) / 1000) + ' s old' : 'Traffic: waiting');
+  if (trafficOn) s.push(!API ? 'Traffic: set up the public link' : trafErr ? 'Traffic: ' + trafErr : trafTime ? 'Traffic ' + Math.round((Date.now() - trafTime) / 1000) + ' s old' + (trafSrc ? ' (' + trafSrc + ')' : '') : 'Traffic: waiting');
   if (!me) s.push('Waiting for GPS');
   if (msg) s.push(msg);
   $('status').textContent = s.join(' · ');
@@ -740,7 +744,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v18') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v20') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
