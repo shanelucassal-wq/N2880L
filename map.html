@@ -62,6 +62,22 @@
   .glab.apron{color:#C5CDD8;font-weight:700;text-shadow:0 0 3px #000}.glab.park{color:#fff;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000}
   #gndChip{position:absolute;left:50%;transform:translateX(-50%);bottom:74px;z-index:1001;display:none;gap:6px;align-items:center;background:rgba(14,17,22,.95);border:1.5px solid #FFD60A;border-radius:14px;padding:6px 6px 6px 12px;color:#FFD60A;font-weight:800;font-size:13px;white-space:nowrap}
   #gndChip button{border:0;border-radius:10px;padding:8px 10px;font-weight:800;font-size:12px;background:#FFD60A;color:#111}
+  .plateov{mix-blend-mode:multiply;opacity:.92}
+  #plateBar{position:absolute;left:8px;right:8px;bottom:70px;z-index:1002;display:none;background:rgba(14,17,22,.96);border:1px solid #2F8CFF;border-radius:12px;padding:6px;color:#E9ECF1}
+  #plateBar .t{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:800}#pbTitle{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #plateBar button{border:1px solid #3A4352;border-radius:8px;padding:6px 9px;font-weight:800;font-size:12px;background:#1E2430;color:#E9ECF1}
+  #pbWrap{position:relative;margin-top:5px;background:#fff;border-radius:6px;overflow:hidden;max-height:24vh}#pbImg canvas{display:block}
+  #pbMark{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#FF00D4;box-shadow:0 0 0 1px #fff;display:none}
+  #pbMark:after{content:'';position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:10px solid #FF00D4}
+  #pbMsg{font-size:11px;color:#FFB340;margin-top:3px}
+  #devBar{position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:1003;width:58px;display:none;text-align:center;color:#fff;font-weight:800}
+  #devScale{position:relative;height:190px;width:26px;margin:0 auto;background:rgba(14,17,22,.88);border:1px solid #5C6675;border-radius:8px}
+  #devScale i{position:absolute;left:8px;width:8px;height:8px;border-radius:50%;border:1.5px solid #fff;box-sizing:border-box}
+  #devScale b{position:absolute;left:2px;right:2px;top:50%;height:2px;background:#fff}
+  #devPtr{position:absolute;left:3px;width:20px;height:12px;margin-top:-6px;border-radius:3px;border:1.5px solid #000;transition:top .4s}
+  #devTxt{font-size:15px;line-height:1.05;background:rgba(14,17,22,.88);border-radius:8px;padding:3px 0;margin-top:4px}#devTxt span{font-size:10px}
+  #devInfo{font-size:10px;font-weight:700;background:rgba(14,17,22,.88);border-radius:8px;padding:3px 0;margin-top:4px;line-height:1.2}
+  .cbstar{font-size:20px;color:#5C6675;padding:0 4px;cursor:pointer}.cbstar.on{color:#FFD60A}
   .wlabel{font:700 12px Arial;color:#C000C0;text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
 </style>
 </head>
@@ -74,8 +90,12 @@
   <div id="cbInfo" class="cbnote"></div><div id="cbList"></div></div>
 <div id="viewer"><div id="vTop"><button class="vbtn" onclick="closeViewer()">‹ List</button><span id="vTitle"></span>
   <button id="vPrev" class="vbtn" onclick="chartStep(-1)">◀</button><span id="vPg" style="color:#fff;font-size:12px"></span><button id="vNext" class="vbtn" onclick="chartStep(1)">▶</button>
-  <button id="vNightB" class="vbtn" onclick="toggleNight()">Night</button></div>
+  <button id="vNightB" class="vbtn" onclick="toggleNight()">Night</button><button id="vOnMap" class="vbtn" style="display:none" onclick="plateFromViewer()">On map</button></div>
   <div id="vMap"></div><div id="vWarn"></div><div id="vMsg"></div></div>
+<div id="plateBar"><div class="t"><span id="pbTitle"></span><button onclick="plateFull()">Full plate</button><button onclick="togglePlate()">Hide</button></div>
+  <div id="pbWrap"><div id="pbImg"></div><div id="pbMark"></div></div><div id="pbMsg"></div></div>
+<div id="devBar"><div style="font-size:10px;margin-bottom:2px;text-shadow:0 0 3px #000">GP</div><div id="devScale"><i style="top:6%"></i><i style="top:27%"></i><b></b><i style="top:69%"></i><i style="top:90%"></i><div id="devPtr"></div></div>
+  <div id="devTxt"></div><div id="devInfo"></div></div>
 <div id="gndChip"><span id="gndChipT">GROUND</span><button onclick="gndDiagram()">FAA diagram</button><button style="background:#3A4352;color:#fff" onclick="toggleGround()">✕</button></div>
 <div id="tfrWarn"><div id="tfrWarnT" style="font:900 24px Arial;letter-spacing:.5px"></div><div id="tfrWarnD" style="font-size:15px;margin-top:4px;line-height:1.35"></div>
   <div style="display:flex;gap:8px;margin-top:10px"><button onclick="tfrShowOnMap()">Show on map</button><button onclick="tfrAck()">Got it</button></div></div>
@@ -92,6 +112,7 @@
   <div id="optBtns" style="display:flex;flex-direction:column;gap:8px">
     <button onclick="openCharts()">Charts</button>
     <button id="bGround" onclick="toggleGround()">Taxi</button>
+    <button id="bPlate" onclick="togglePlate()">Plate</button>
     <button id="bEdit" onclick="toggleEdit()">Edit route</button>
     <button id="bFollow" class="on" onclick="toggleFollow()">Follow</button>
     <button id="bTraffic" class="on" onclick="toggleTraffic()">Traffic</button>
@@ -586,7 +607,7 @@ function onFix(pos) {
   if (follow) map.panTo(now, { animate: true });
   $('vGs').textContent = Math.round(gs); $('vTrk').textContent = ('00' + Math.round(trk)).slice(-3);
   $('vAlt').textContent = me.alt == null ? '----' : Math.round(me.alt / 10) * 10;
-  updateNext(); setStatus(); checkTfrs(); checkGround();
+  updateNext(); setStatus(); checkTfrs(); checkGround(); checkPlate();
 }
 // time to go: seconds under a minute, minutes under an hour, then h:mm
 function fmtEte(min) { if (min == null || !isFinite(min)) return '--'; if (min < 1) return Math.max(0, Math.round(min * 60)) + 's'; if (min < 60) return Math.round(min) + 'm'; return Math.floor(min / 60) + ':' + ('0' + Math.round(min % 60)).slice(-2); }
@@ -964,10 +985,13 @@ function drawChartList() {
     html += '<div class="cbgrp">' + g[1] + '</div>';
     list.forEach(function (c) {
       var k = c.cs ? 'cs' : 'tpp', cyc = c.cs ? d.csEd : d.cycle, saved = savedKeys[chKey(k, cyc, c.f)];
-      html += '<div class="cbrow" onclick="viewChart(\'' + k + '\',\'' + cyc + '\',\'' + c.f + '\',' + JSON.stringify(c.n).replace(/"/g, '&quot;') + ')">' + c.n +
-        (saved ? '<span class="cbsaved">saved</span>' : '') + '</div>';
+      var ex = recall('expApp', null), isExp = ex && ex.f === c.f && ex.c === cyc;
+      var star = g[0] === 'IAP' ? '<span class="cbstar' + (isExp ? ' on' : '') + '" title="Use for this flight" onclick="event.stopPropagation();setExpApp(\'' + (d.icao || d.id) + '\',\'tpp\',\'' + cyc + '\',\'' + c.f + '\',' + JSON.stringify(c.n).replace(/"/g, '&quot;') + ')">★</span>' : '';
+      html += '<div class="cbrow" onclick="viewChart(\'' + k + '\',\'' + cyc + '\',\'' + c.f + '\',' + JSON.stringify(c.n).replace(/"/g, '&quot;') + ')"><span style="flex:1">' + c.n + '</span>' +
+        (saved ? '<span class="cbsaved">saved</span>' : '') + star + '</div>';
     });
   });
+  if (groups.IAP) html = '<div class="cbnote">Tap ★ on an approach to use it for this flight: it appears on the map within 15 nm.</div>' + html;
   if (!html) html = '<div class="cbnote">' + (d.offline ? 'Nothing saved for this airport.' : 'The FAA publishes no charts for this airport. Its Chart Supplement entry is shown when found.') + '</div>';
   $('cbList').innerHTML = html + '<button class="cbsave" onclick="saveAirportCharts(\'' + d.id + '\')">Save all ' + (d.icao || d.id) + ' charts on this phone</button><div id="cbSaveMsg" class="cbnote"></div>' +
     '<div class="cbnote">Charts are FAA d-TPP and Chart Supplement files. Check NOTAMs; the published chart governs.</div>';
@@ -994,6 +1018,8 @@ function pdfReady() {
 }
 function viewChart(k, c, f, title) {
   vInfo = { k: k, c: c, f: f, title: title }; vPage = 1;
+  var isIap = k === 'tpp' && chCur && (chCur.charts || []).some(function (x) { return x.f === f && x.c === 'IAP'; });
+  $('vOnMap').style.display = isIap ? 'inline-block' : 'none'; vInfo.apt = isIap ? (chCur.icao || chCur.id) : null;
   $('viewer').style.display = 'block'; $('vTitle').textContent = title; $('vMsg').textContent = 'Opening…'; $('vMsg').style.display = 'block';
   var cur = k === 'cs' ? csEdNow().id : tppCycleNow().id;
   $('vWarn').style.display = c !== cur ? 'block' : 'none';
@@ -1223,6 +1249,234 @@ function saveRouteGround(ids) {   // taxiway data for the route airports, for of
   });
 }
 
+// ---------- approach plate on the map: the plan view placed by the plate's own FAA georeferencing (Lambert projection),
+//            a glidepath deviation bar from your GPS altitude, and the profile view with a marker for where you are. ----------
+function lccMake(lat0, lon0, sp1, sp2) {   // Lambert conformal conic on GRS 1980 (Snyder); returns forward and inverse in meters
+  var a = 6378137, f = 1 / 298.257222101, e = Math.sqrt(2 * f - f * f), r = Math.PI / 180;
+  var m = function (p) { return Math.cos(p) / Math.sqrt(1 - e * e * Math.sin(p) * Math.sin(p)); };
+  var t = function (p) { var s = e * Math.sin(p); return Math.tan(Math.PI / 4 - p / 2) / Math.pow((1 - s) / (1 + s), e / 2); };
+  var p1 = sp1 * r, p2 = sp2 * r, p0 = lat0 * r, l0 = lon0 * r;
+  var n = Math.abs(p1 - p2) < 1e-10 ? Math.sin(p1) : (Math.log(m(p1)) - Math.log(m(p2))) / (Math.log(t(p1)) - Math.log(t(p2)));
+  var F = m(p1) / (n * Math.pow(t(p1), n)), rho0 = a * F * Math.pow(t(p0), n);
+  return {
+    fwd: function (lat, lon) { var rho = a * F * Math.pow(t(lat * r), n), th = n * (lon * r - l0); return [rho * Math.sin(th), rho0 - rho * Math.cos(th)]; },
+    inv: function (x, y) { var rho = Math.sign(n) * Math.sqrt(x * x + (rho0 - y) * (rho0 - y)), tt = Math.pow(rho / (a * F), 1 / n), th = Math.atan2(Math.sign(n) * x, Math.sign(n) * (rho0 - y));
+      var lon = th / n + l0, phi = Math.PI / 2 - 2 * Math.atan(tt);
+      for (var i = 0; i < 8; i++) { var s = e * Math.sin(phi); phi = Math.PI / 2 - 2 * Math.atan(tt * Math.pow((1 - s) / (1 + s), e / 2)); }
+      return [phi / r, lon / r]; }
+  };
+}
+function fitAffine(src, dst) {   // least squares: dst = [a b c; d e f] * [x y 1]
+  var S = [[0,0,0],[0,0,0],[0,0,0]], bx = [0,0,0], by = [0,0,0];
+  src.forEach(function (p, i) { var v = [p[0], p[1], 1]; for (var j = 0; j < 3; j++) { for (var k = 0; k < 3; k++) S[j][k] += v[j] * v[k]; bx[j] += v[j] * dst[i][0]; by[j] += v[j] * dst[i][1]; } });
+  var solve = function (A, b) { A = A.map(function (r, i) { return r.concat([b[i]]); });
+    for (var c = 0; c < 3; c++) { var p = c; for (var r2 = c + 1; r2 < 3; r2++) if (Math.abs(A[r2][c]) > Math.abs(A[p][c])) p = r2; var tmp = A[c]; A[c] = A[p]; A[p] = tmp;
+      for (var r3 = 0; r3 < 3; r3++) if (r3 !== c) { var q = A[r3][c] / A[c][c]; for (var k2 = c; k2 < 4; k2++) A[r3][k2] -= q * A[c][k2]; } }
+    return [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]]; };
+  var X = solve(S.map(function (r) { return r.slice(); }), bx), Y = solve(S.map(function (r) { return r.slice(); }), by);
+  return function (x, y) { return [X[0] * x + X[1] * y + X[2], Y[0] * x + Y[1] * y + Y[2]]; };
+}
+function parseGeoPdf(bytes) {   // the /VP viewport georeferencing of a GeoPDF page: { bbox, gpts, lpts, lcc }
+  var s = ''; for (var i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + 32768)));
+  var at = s.indexOf('/GPTS'); if (at < 0) return null;
+  var chunk = s.slice(Math.max(0, s.lastIndexOf('/VP', at) - 10), at + 600);
+  var nums = function (k) { var m = chunk.match(new RegExp('/' + k + '\\s*\\[([^\\]]*)\\]')); return m ? m[1].trim().split(/\s+/).map(Number) : null; };
+  var par = function (k) { var m = chunk.match(new RegExp('PARAMETER\\["' + k + '",\\s*(-?[\\d.]+)\\]')); return m ? +m[1] : null; };
+  var g = { bbox: nums('BBox'), gpts: nums('GPTS'), lpts: nums('LPTS'), cm: par('Central_Meridian'), lo: par('Latitude_Of_Origin'), s1: par('Standard_Parallel_1'), s2: par('Standard_Parallel_2') };
+  if (!g.bbox || !g.gpts || !g.lpts || g.gpts.length < 6 || g.cm == null || g.s1 == null) return null;
+  var L2 = lccMake(g.lo == null ? g.s1 : g.lo, g.cm, g.s1, g.s2 == null ? g.s1 : g.s2), page = [], proj = [], b = g.bbox;
+  for (var k = 0; k + 1 < g.lpts.length && k + 1 < g.gpts.length; k += 2) { page.push([b[0] + g.lpts[k] * (b[2] - b[0]), b[1] + g.lpts[k + 1] * (b[3] - b[1])]); proj.push(L2.fwd(g.gpts[k], g.gpts[k + 1])); }
+  var toP = fitAffine(page, proj), toPage = fitAffine(proj, page);
+  g.toLL = function (x, y) { var q = toP(x, y); return L2.inv(q[0], q[1]); };                 // page point (PDF units, y up) to [lat, lon]
+  g.toPage = function (lat, lon) { var q = L2.fwd(lat, lon); return toPage(q[0], q[1]); };   // and back
+  return g;
+}
+function findBands(cv) {   // horizontal rules across the page split it into bands; returns [{ y0, y1 }] in canvas pixels
+  var ctx = cv.getContext('2d'), W = cv.width, H = cv.height, d = ctx.getImageData(0, 0, W, H).data, rules = [];
+  for (var y = 0; y < H; y++) { var run = 0, best = 0; for (var x = 0; x < W; x++) { var p = (y * W + x) * 4; if (d[p] + d[p + 1] + d[p + 2] < 300) { run++; if (run > best) best = run; } else run = 0; } if (best > W * 0.6) rules.push(y); }
+  var groups = []; rules.forEach(function (y) { var g = groups[groups.length - 1]; if (g && y - g[1] <= 3) g[1] = y; else groups.push([y, y]); });
+  var bands = []; for (var i = 1; i < groups.length; i++) { var y0 = groups[i - 1][1] + 1, y1 = groups[i][0] - 1; if (y1 - y0 > H * 0.04) bands.push({ y0: y0, y1: y1 }); }
+  return bands;
+}
+function sideRules(cv, y0, y1) {   // left and right frame lines inside a band
+  var ctx = cv.getContext('2d'), W = cv.width, h = y1 - y0, d = ctx.getImageData(0, y0, W, h).data, cols = [];
+  for (var x = 0; x < W; x++) { var n = 0; for (var y = 0; y < h; y++) { var p = (y * W + x) * 4; if (d[p] + d[p + 1] + d[p + 2] < 300) n++; } if (n > h * 0.85) cols.push(x); }
+  var l = cols.filter(function (x) { return x < W * 0.2; }), r = cols.filter(function (x) { return x > W * 0.8; });
+  return { x0: l.length ? Math.max.apply(null, l) + 1 : 0, x1: r.length ? Math.min.apply(null, r) - 1 : W - 1 };
+}
+function cropCanvas(src, x, y, w, h) { var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); c.getContext('2d').drawImage(src, x, y, w, h, 0, 0, c.width, c.height); return c; }
+
+/* builds everything for one plate: geo, plan view tiles placed on the map, the profile strip, glidepath numbers */
+var PLATE_SCALE = 3;
+function buildPlate(app) {
+  return Promise.all([pdfReady(), chPdf(app.k, app.c, app.f)]).then(function (r) {
+    var bytes = new Uint8Array(r[1]), geo = parseGeoPdf(bytes);
+    if (!geo) throw new Error('This plate has no FAA georeferencing.');
+    return r[0].getDocument({ data: bytes }).promise.then(function (doc) { return doc.getPage(1); }).then(function (pg) {
+      var vp = pg.getViewport({ scale: PLATE_SCALE }), cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      var ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () { return pg.getTextContent(); }).then(function (tc) {
+        var Hp = vp.height / PLATE_SCALE;   // page height in PDF units
+        var pxToPage = function (px, py) { return [px / PLATE_SCALE, Hp - py / PLATE_SCALE]; };
+        var pageToPx = function (x, y) { return [x * PLATE_SCALE, (Hp - y) * PLATE_SCALE]; };
+        var rw = rwyEnds(app), bands = findBands(cv), plan = null, prof = null;
+        // the plan view is the band that holds the runway threshold (or the tallest band in the top three quarters)
+        if (rw) { var tp = pageToPx.apply(null, geo.toPage(rw.thr[0], rw.thr[1])); plan = bands.filter(function (b) { return tp[1] > b.y0 && tp[1] < b.y1; })[0]; }
+        if (!plan) plan = bands.filter(function (b) { return b.y0 < cv.height * 0.75; }).sort(function (a, b) { return (b.y1 - b.y0) - (a.y1 - a.y0); })[0];
+        if (!plan) plan = { y0: Math.round(cv.height * 0.18), y1: Math.round(cv.height * 0.55) };
+        var i = bands.indexOf(plan); prof = i >= 0 ? bands[i + 1] : null;
+        var sr = sideRules(cv, plan.y0, plan.y1);
+        // the plan view, cut into tiles that are each placed exactly (the projection is not a flat rectangle on the map)
+        var NX = 6, NY = 6, pw = sr.x1 - sr.x0, ph = plan.y1 - plan.y0, tiles = [];
+        for (var ty = 0; ty < NY; ty++) for (var tx = 0; tx < NX; tx++) {
+          var x0 = sr.x0 + pw * tx / NX, y0 = plan.y0 + ph * ty / NY, w = pw / NX, h = ph / NY;
+          var ll = function (px, py) { var q = pxToPage(px, py); return geo.toLL(q[0], q[1]); };
+          tiles.push({ canvas: cropCanvas(cv, x0, y0, w + 1, h + 1), tl: ll(x0, y0), tr: ll(x0 + w + 1, y0), bl: ll(x0, y0 + h + 1) });
+        }
+        // glidepath numbers from the plate text
+        var items = tc.items.map(function (t) { return { s: String(t.str).trim(), x: t.transform[4], y: t.transform[5] }; }).filter(function (t) { return t.s; });
+        var all = items.map(function (t) { return t.s; }).join(' ');
+        var num = function (re) { var m = all.match(re); return m ? parseFloat(m[1]) : null; };
+        var gpa = num(/\b(?:GS|GP|VDA)\s*([2-4]\.\d{1,2})/), tch = num(/\bTCH\s*(\d{2,3})/), tdze = num(/\bTDZE\s*(\d{1,5})/);
+        // profile marker: fixes named in both the plan view and the profile tie distance to position in the profile
+        var profInfo = null;
+        if (prof && rw) {
+          var inBand = function (t, b) { var q = pageToPx(t.x, t.y); return q[1] > b.y0 && q[1] < b.y1; };
+          var planFix = {}, pairs = [];
+          items.filter(function (t) { return /^[A-Z]{5}$/.test(t.s) && inBand(t, plan); }).forEach(function (t) { planFix[t.s] = geo.toLL(t.x, t.y); });
+          items.filter(function (t) { return inBand(t, prof); }).forEach(function (t) {
+            if (planFix[t.s]) { var a = alongTrack(planFix[t.s], rw); pairs.push([a.d, pageToPx(t.x, t.y)[0]]); }
+            else if (/^RW\s?\d{1,2}[LRC]?$/.test(t.s)) pairs.push([0, pageToPx(t.x, t.y)[0]]);
+          });
+          if (pairs.length >= 2) {
+            var n = pairs.length, sx = 0, sy = 0, sxx = 0, sxy = 0; pairs.forEach(function (p) { sx += p[0]; sy += p[1]; sxx += p[0] * p[0]; sxy += p[0] * p[1]; });
+            var den = n * sxx - sx * sx;
+            if (Math.abs(den) > 1e-6) { var b1 = (n * sxy - sx * sy) / den, b0 = (sy - b1 * sx) / n; profInfo = { b0: b0, b1: b1, pts: pairs.length }; }
+          }
+        }
+        var profCanvas = prof ? cropCanvas(cv, 0, prof.y0, cv.width, prof.y1 - prof.y0) : null;
+        return { app: app, geo: geo, tiles: tiles, rw: rw, gpa: gpa, tch: tch == null ? 50 : tch, tdze: tdze, prof: profCanvas, profInfo: profInfo, checked: !!(rw && plan) };
+      });
+    });
+  });
+}
+function rwyEnds(app) {   // threshold and the far end for the runway in the plate name (RWY 23)
+  var m = String(app.n || '').match(/RWY\s*(\d{1,2}[LRC]?)/); if (!m || !rwyData) return null;
+  var k = rwyKey(app.apt); if (!k) return null;
+  var want = ('0' + m[1]).slice(-Math.max(2, m[1].length));
+  var hit = null; rwyData[k].forEach(function (r) {
+    if (r[0] === want || r[0] === m[1]) hit = { rwy: r[0], thr: [r[1], r[2]], far: [r[4], r[5]] };
+    if (r[3] === want || r[3] === m[1]) hit = { rwy: r[3], thr: [r[4], r[5]], far: [r[1], r[2]] };
+  });
+  return hit;
+}
+function alongTrack(p, rw) {   // distance out from the threshold along the extended centerline (nm), and off it
+  var c = Math.cos(rw.thr[0] * Math.PI / 180), ux = (rw.thr[1] - rw.far[1]) * c, uy = rw.thr[0] - rw.far[0], L0 = Math.sqrt(ux * ux + uy * uy) || 1;
+  ux /= L0; uy /= L0; var dx = (p[1] - rw.thr[1]) * c, dy = p[0] - rw.thr[0];
+  return { d: (dx * ux + dy * uy) * 60, x: (dx * uy - dy * ux) * 60 };
+}
+
+/* the plan view on the map: each tile drawn with its own exact placement */
+map.createPane('platePane'); map.getPane('platePane').style.zIndex = 395; map.getPane('platePane').style.pointerEvents = 'none';
+var PlateOverlay = L.Layer.extend({
+  initialize: function (tiles) { this._tiles = tiles; },
+  onAdd: function (m) {
+    this._el = L.DomUtil.create('div', 'plateov'); m.getPane('platePane').appendChild(this._el);
+    this._tiles.forEach(function (t) { var c = t.canvas; c.style.position = 'absolute'; c.style.left = '0'; c.style.top = '0'; c.style.transformOrigin = '0 0'; this._el.appendChild(c); }, this);
+    m.on('zoomend viewreset', this._reset, this); m.on('zoomstart', this._hide, this); this._reset();
+  },
+  onRemove: function (m) { L.DomUtil.remove(this._el); m.off('zoomend viewreset', this._reset, this); m.off('zoomstart', this._hide, this); },
+  _hide: function () { this._el.style.visibility = 'hidden'; },
+  _reset: function () {
+    var m = this._map; this._tiles.forEach(function (t) {
+      var p0 = m.latLngToLayerPoint(t.tl), p1 = m.latLngToLayerPoint(t.tr), p2 = m.latLngToLayerPoint(t.bl), w = t.canvas.width, h = t.canvas.height;
+      t.canvas.style.transform = 'matrix(' + [(p1.x - p0.x) / w, (p1.y - p0.y) / w, (p2.x - p0.x) / h, (p2.y - p0.y) / h, p0.x, p0.y].join(',') + ')';
+    });
+    this._el.style.visibility = 'visible';
+  }
+});
+
+/* showing it, the deviation bar and the profile marker */
+var plate = { on: false, data: null, layer: null, userOff: false, loading: false };
+var gpsBias = recall('gpsBias', null);   // GPS altitude correction learned on the ground at a known field
+function plateShow(app) {
+  if (plate.loading) return; plate.loading = true; $('plateBar').style.display = 'block'; $('pbMsg').textContent = 'Placing ' + app.n + '…';
+  loadRunways(function () {
+    buildPlate(app).then(function (d) {
+      plateHide(true); plate.data = d; plate.on = true; plate.layer = new PlateOverlay(d.tiles).addTo(map);
+      $('bPlate').classList.add('on'); $('plateBar').style.display = 'block';
+      $('pbTitle').textContent = app.apt + ' ' + app.n + (app.c !== tppCycleNow().id ? ' · OUT OF DATE' : '');
+      $('pbImg').innerHTML = ''; if (d.prof) { d.prof.style.width = '100%'; d.prof.style.display = 'block'; $('pbImg').appendChild(d.prof); }
+      $('pbMsg').textContent = !d.rw ? 'No runway in this approach name: plan view only (no glidepath bar).' : !d.gpa ? 'No glidepath angle found on this plate: plan view only.' : '';
+      updatePlate();
+    }).catch(function (e) { $('pbMsg').textContent = e.message; }).then(function () { plate.loading = false; });
+  });
+}
+function plateHide(keepBar) {
+  if (plate.layer) map.removeLayer(plate.layer); plate.layer = null; plate.on = false; plate.data = null;
+  $('bPlate').classList.remove('on'); $('devBar').style.display = 'none'; if (!keepBar) $('plateBar').style.display = 'none';
+}
+function togglePlate() {
+  if (plate.on || plate.loading) { plate.userOff = true; plateHide(); return; }
+  plate.userOff = false; var e = recall('expApp', null);
+  if (e) plateShow(e); else { var d = route && route.points && route.points.length ? route.points[route.points.length - 1].id : null; openCharts(d); setStatus('Pick an approach and tap ★ Use for this flight'); }
+}
+function updatePlate() {
+  var d = plate.data; if (!plate.on || !d || !me) return;
+  var alt = me.alt == null ? null : me.alt + (gpsBias || 0);
+  if (!d.rw || !d.gpa) { $('devBar').style.display = 'none'; return; }
+  var a = alongTrack([me.lat, me.lon], d.rw), tdze = d.tdze != null ? d.tdze : (aptElev(d.app.apt) || 0);
+  var gpAlt = tdze + d.tch + a.d * 6076.12 * Math.tan(d.gpa * Math.PI / 180), dev = alt == null ? null : alt - gpAlt;
+  var live = a.d > 0.2 && a.d < 15 && Math.abs(a.x) < 3 && dev != null;
+  $('devBar').style.display = live ? 'block' : 'none';
+  if (live) {
+    var f = Math.max(-1, Math.min(1, dev / 300));   // full scale 300 ft
+    $('devPtr').style.top = (50 - f * 46) + '%'; $('devPtr').style.background = Math.abs(dev) < 75 ? '#30D158' : Math.abs(dev) < 200 ? '#FFD60A' : '#FF453A';
+    $('devTxt').innerHTML = (dev > 0 ? '+' : '') + Math.round(dev / 10) * 10 + '<br><span>' + (Math.abs(dev) < 30 ? 'ON GP' : dev > 0 ? 'HIGH' : 'LOW') + '</span>';
+    $('devInfo').innerHTML = 'GP ' + Math.round(gpAlt / 10) * 10 + '<br>' + a.d.toFixed(1) + ' nm' + (gpsBias == null ? '<br><b style="color:#FF9F0A">GPS alt not calibrated</b>' : '');
+  }
+  var mk = $('pbMark');
+  if (d.profInfo && d.prof && a.d > -0.5 && a.d < 20) { var x = d.profInfo.b0 + d.profInfo.b1 * a.d; mk.style.display = 'block'; mk.style.left = (x / d.prof.width * 100) + '%'; } else mk.style.display = 'none';
+}
+function aptElev(id) { if (!usApts) return null; var k = String(id).toUpperCase(), a = usApts.filter(function (x) { return x[0] === k || x[0] === 'K' + k || 'K' + x[0] === k; })[0]; return a ? a[6] : null; }
+function setExpApp(apt, k, c, f, n) { store('expApp', { apt: apt, k: k, c: c, f: f, n: n, set: Date.now() }); plate.userOff = false; drawChartList(); setStatus('Expected approach: ' + apt + ' ' + n); }
+/* automatic: the expected approach (or the one best into the wind at your destination) appears within 15 nm, airborne */
+var plateChecked = 0;
+function checkPlate() {
+  if (!me) return; updatePlate();
+  if (Date.now() - plateChecked < 5000) return; plateChecked = Date.now();
+  // learn the GPS altitude error while sitting still at a known airport
+  if (gnd.on && gnd.apt && me.gs < 5 && me.alt != null) { var el = aptElev(gnd.apt.id); if (el != null) { var b = el - me.alt; gpsBias = gpsBias == null ? b : gpsBias * 0.8 + b * 0.2; store('gpsBias', gpsBias); } }
+  var e = recall('expApp', null);
+  if (e && e.set && Date.now() - e.set > 36 * 3600000) e = null;   // a pick from an earlier day does not count
+  var dest = e ? e.apt : (route && route.points && route.points.length ? route.points[route.points.length - 1].id : null);
+  if (!dest) return;
+  loadUsApts(function () {
+    var a = (usApts || []).filter(function (x) { return x[0] === dest || x[0] === 'K' + dest || 'K' + x[0] === dest; })[0]; if (!a) return;
+    var dist = nmBetween([me.lat, me.lon], [a[1], a[2]]);
+    if (plate.on && (dist > 25 || gnd.on)) { plateHide(); return; }
+    if (plate.on || plate.loading || plate.userOff || gnd.on || me.gs < 50 || dist > 15) return;
+    if (e) { plateShow(e); return; }
+    pickByWind(dest).then(function (p) { if (p) plateShow(p); });
+  });
+}
+function pickByWind(id) {   // no pick: the approach to the runway most into the wind (ILS first, then RNAV, then the rest)
+  return chList(id).then(function (d) {
+    var iaps = (d.charts || []).filter(function (c) { return c.c === 'IAP' && /RWY\s*\d/.test(c.n); }); if (!iaps.length) return null;
+    var get = navigator.onLine && API ? chApi('api=metar&lat=' + me.lat.toFixed(3) + '&lon=' + me.lon.toFixed(3)).catch(function () { return null; }) : Promise.resolve(null);
+    return get.then(function (m) {
+      var wd = m && (m.wdir != null ? m.wdir : m.wind && m.wind.dir); wd = Number(wd);
+      var rank = function (c) { var r = +c.n.match(/RWY\s*(\d{1,2})/)[1] * 10, off = isFinite(wd) && wd > 0 ? Math.abs(((r - wd + 540) % 360) - 180) : 0;
+        return off + (/ILS|LPV|GLS/.test(c.n) ? 0 : /RNAV/.test(c.n) ? 5 : 10); };
+      var best = iaps.sort(function (x, y) { return rank(x) - rank(y); })[0];
+      return { apt: d.icao || d.id, k: 'tpp', c: d.cycle, f: best.f, n: best.n, auto: true };
+    });
+  }).catch(function () { return null; });
+}
+
+function plateFromViewer() { if (!vInfo || !vInfo.apt) return; var a = { apt: vInfo.apt, k: 'tpp', c: vInfo.c, f: vInfo.f, n: vInfo.title }; $('viewer').style.display = 'none'; closeCharts(); plate.userOff = false; plateShow(a); var t = a; loadRunways(function () { var r = rwyEnds(t); map.setView(r ? r.thr : map.getCenter(), 11); if (follow) toggleFollow(); }); }
+function plateFull() { var d = plate.data; if (!d) return; viewChart(d.app.k, d.app.c, d.app.f, d.app.apt + ' ' + d.app.n); }
+
 // ---------- hide or show the extra buttons (Direct to, Emergency and Plan always stay) ----------
 var btnsHidden = recall('btnsHidden', false);
 function applyBtns() { $('optBtns').style.display = btnsHidden ? 'none' : 'flex'; $('bHide').textContent = btnsHidden ? 'More ▾' : 'Hide ▴'; }
@@ -1261,7 +1515,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v27') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v28') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
