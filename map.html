@@ -57,6 +57,11 @@
   #vMsg{position:absolute;left:20px;right:20px;top:40%;z-index:3;color:#fff;text-align:center;font-size:15px}
   #vWarn{position:absolute;left:8px;right:8px;top:calc(62px + env(safe-area-inset-top));z-index:3;background:#B00020;color:#fff;font-weight:700;font-size:13px;border-radius:10px;padding:8px 10px;display:none}
   img.night{filter:invert(1) hue-rotate(180deg)}
+  .glab{font:800 12px Arial;white-space:nowrap;display:inline-block;transform:translate(-50%,-50%);border-radius:3px;padding:1px 4px}
+  .glab.twy{background:#000;color:#FFD60A;border:1.5px solid #FFD60A}.glab.rwy{background:#B00020;color:#fff;border:1.5px solid #fff;font-size:13px}
+  .glab.apron{color:#C5CDD8;font-weight:700;text-shadow:0 0 3px #000}.glab.park{color:#fff;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000}
+  #gndChip{position:absolute;left:50%;transform:translateX(-50%);bottom:74px;z-index:1001;display:none;gap:6px;align-items:center;background:rgba(14,17,22,.95);border:1.5px solid #FFD60A;border-radius:14px;padding:6px 6px 6px 12px;color:#FFD60A;font-weight:800;font-size:13px;white-space:nowrap}
+  #gndChip button{border:0;border-radius:10px;padding:8px 10px;font-weight:800;font-size:12px;background:#FFD60A;color:#111}
   .wlabel{font:700 12px Arial;color:#C000C0;text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
 </style>
 </head>
@@ -71,6 +76,7 @@
   <button id="vPrev" class="vbtn" onclick="chartStep(-1)">◀</button><span id="vPg" style="color:#fff;font-size:12px"></span><button id="vNext" class="vbtn" onclick="chartStep(1)">▶</button>
   <button id="vNightB" class="vbtn" onclick="toggleNight()">Night</button></div>
   <div id="vMap"></div><div id="vWarn"></div><div id="vMsg"></div></div>
+<div id="gndChip"><span id="gndChipT">GROUND</span><button onclick="gndDiagram()">FAA diagram</button><button style="background:#3A4352;color:#fff" onclick="toggleGround()">✕</button></div>
 <div id="tfrWarn"><div id="tfrWarnT" style="font:900 24px Arial;letter-spacing:.5px"></div><div id="tfrWarnD" style="font-size:15px;margin-top:4px;line-height:1.35"></div>
   <div style="display:flex;gap:8px;margin-top:10px"><button onclick="tfrShowOnMap()">Show on map</button><button onclick="tfrAck()">Got it</button></div></div>
 <div id="editbar">
@@ -85,6 +91,7 @@
   <button id="bHide" onclick="toggleBtns()">Hide ▴</button>
   <div id="optBtns" style="display:flex;flex-direction:column;gap:8px">
     <button onclick="openCharts()">Charts</button>
+    <button id="bGround" onclick="toggleGround()">Taxi</button>
     <button id="bEdit" onclick="toggleEdit()">Edit route</button>
     <button id="bFollow" class="on" onclick="toggleFollow()">Follow</button>
     <button id="bTraffic" class="on" onclick="toggleTraffic()">Traffic</button>
@@ -157,7 +164,7 @@ var BACK = hp.back || 'index.html'; if (hp.back) $('back').href = BACK + '?tab=p
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
-var map = L.map('map', { zoomControl: false, attributionControl: true, minZoom: 4, maxZoom: 15 }).setView(recall('view', [38.82, -81.35]), recall('zoom', 9));
+var map = L.map('map', { zoomControl: false, attributionControl: true, minZoom: 4, maxZoom: 18 }).setView(recall('view', [38.82, -81.35]), recall('zoom', 9));
 // US state outlines underneath everything (saved on the phone, so they work offline when zoomed out past the charts)
 map.createPane('statesPane'); map.getPane('statesPane').style.zIndex = 150;   // below the chart tiles (200)
 var statesLayer = L.layerGroup().addTo(map), stateLabels = L.layerGroup();
@@ -173,9 +180,9 @@ function showStateLabels() { if (map.getZoom() <= 7) stateLabels.addTo(map); els
 map.on('zoomend', showStateLabels);
 // base maps: FAA sectional (saved for offline), satellite and streets (internet only)
 var BASES = {
-  Chart: L.tileLayer(SECT, { crossOrigin: true, minZoom: 8, maxNativeZoom: 12, maxZoom: 15, attribution: 'Sectional: FAA' }),
-  Satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 15, attribution: 'Imagery: Esri' }),
-  Streets: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 15, attribution: 'Streets: Esri' })
+  Chart: L.tileLayer(SECT, { crossOrigin: true, minZoom: 8, maxNativeZoom: 12, maxZoom: 18, attribution: 'Sectional: FAA' }),
+  Satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 18, attribution: 'Imagery: Esri' }),
+  Streets: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 18, attribution: 'Streets: Esri' })
 };
 var baseName = 'Chart'; BASES.Chart.addTo(map);
 // Offline street map: public domain Natural Earth highways and towns, saved on the phone
@@ -578,7 +585,7 @@ function onFix(pos) {
   if (follow) map.panTo(now, { animate: true });
   $('vGs').textContent = Math.round(gs); $('vTrk').textContent = ('00' + Math.round(trk)).slice(-3);
   $('vAlt').textContent = me.alt == null ? '----' : Math.round(me.alt / 10) * 10;
-  updateNext(); setStatus(); checkTfrs();
+  updateNext(); setStatus(); checkTfrs(); checkGround();
 }
 // time to go: seconds under a minute, minutes under an hour, then h:mm
 function fmtEte(min) { if (min == null || !isFinite(min)) return '--'; if (min < 1) return Math.max(0, Math.round(min * 60)) + 's'; if (min < 60) return Math.round(min) + 'm'; return Math.floor(min / 60) + ':' + ('0' + Math.round(min % 60)).slice(-2); }
@@ -1061,6 +1068,7 @@ function saveRouteCharts() {
     var files = [];
     lists.forEach(function (d) { if (d) files = files.concat(chartFilesOf(d)); });
     saveChartFiles(files, el, 'Airport charts for ' + ids.join(', '), function () { chSaving = false; cleanOldCharts(); });
+    saveRouteGround(ids);
   });
 }
 function cleanOldCharts() {   // drop saved charts from cycles that have ended
@@ -1070,6 +1078,141 @@ function cleanOldCharts() {   // drop saved charts from cycles that have ended
     if (m[1] === 'tpp' ? (m[2] !== t && m[2] !== n2) : (m[2] !== e && m[2] !== e2)) c.delete(r); }); }); }).catch(function () {});
 }
 function clearCharts() { caches.delete(CHART_CACHE).then(function () { savedKeys = {}; $('cMsg').textContent = 'Saved airport charts deleted.'; estimate(); }); }
+
+// ---------- ground view: taxiways, runways, ramps and hold lines from OpenStreetMap (true positions), shown by itself
+//            on the ground at an airport and taken away above 500 ft. The FAA airport diagram is one tap away. ----------
+var OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+map.createPane('gndMask'); map.getPane('gndMask').style.zIndex = 380; map.getPane('gndMask').style.pointerEvents = 'none';
+map.createPane('gndPane'); map.getPane('gndPane').style.zIndex = 410;
+var gnd = { on: false, apt: null, data: null, layer: L.layerGroup(), mask: null, prevZoom: null, prevBase: null, userOff: false, manual: false, loading: null };
+function gndQuery(lat, lon) {
+  var a = '(around:2800,' + lat.toFixed(5) + ',' + lon.toFixed(5) + ')';
+  return '[out:json][timeout:25];(way["aeroway"~"^(runway|taxiway|taxilane|apron|holding_position|hangar|terminal|stopway)$"]' + a +
+    ';node["aeroway"~"^(holding_position|parking_position|gate)$"]' + a + ';);out geom;';
+}
+function gndKey(id) { return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'savedchart/osm/' + id + '/ground.json'; }
+function gndLoad(apt) {   // saved copy first; fresh from OpenStreetMap when online (and saved)
+  var key = gndKey(apt.id);
+  return caches.open(CHART_CACHE).then(function (c) {
+    return c.match(key).then(function (hit) {
+      var saved = hit ? hit.json() : Promise.resolve(null);
+      return saved.then(function (s) {
+        if (s && (Date.now() - s.t < 30 * 86400000 || !navigator.onLine)) return s;
+        if (!navigator.onLine) return s;
+        var q = 'data=' + encodeURIComponent(gndQuery(apt.lat, apt.lon));
+        var tryUrl = function (i) { return fetch(OVERPASS[i] + '?' + q).then(function (r) { if (!r.ok) throw new Error('map data ' + r.status); return r.json(); })
+          .catch(function (e) { if (i + 1 < OVERPASS.length) return tryUrl(i + 1); throw e; }); };
+        return tryUrl(0).then(function (j) {
+          var d = { t: Date.now(), id: apt.id, el: (j.elements || []).map(function (e) {
+            var g = e.geometry ? e.geometry.map(function (p) { return [+p.lat.toFixed(6), +p.lon.toFixed(6)]; }) : [[+e.lat.toFixed(6), +e.lon.toFixed(6)]];
+            var tg = e.tags || {}; return { k: tg.aeroway, r: tg.ref || tg.name || '', w: parseFloat(tg.width) || 0, g: g, n: e.type === 'node' };
+          }) };
+          c.put(key, new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } })).catch(function () {});
+          return d;
+        }).catch(function (e) { if (s) return s; throw e; });
+      });
+    });
+  });
+}
+function mPerPx(lat) { return 156543.03 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom()); }
+function gndLabel(ll, text, cls) { return L.marker(ll, { pane: 'gndPane', interactive: false, icon: L.divIcon({ className: '', iconSize: null, html: '<span class="' + cls + '">' + text + '</span>' }) }); }
+function drawGround() {
+  gnd.layer.clearLayers(); if (!gnd.on || !gnd.data) return;
+  var z = map.getZoom(), mpp = mPerPx(gnd.apt.lat), els = gnd.data.el, P = { pane: 'gndPane', interactive: false };
+  els.filter(function (e) { return e.k === 'apron' || e.k === 'hangar' || e.k === 'terminal'; }).forEach(function (e) {
+    L.polygon(e.g, Object.assign({ color: '#5C6675', weight: 1, fillColor: e.k === 'apron' ? '#3A4352' : '#262B33', fillOpacity: 0.95 }, P)).addTo(gnd.layer);
+    if (e.k === 'apron' && e.r && z >= 16) gndLabel(L.polygon(e.g).getBounds().getCenter(), e.r, 'glab apron').addTo(gnd.layer);
+  });
+  els.filter(function (e) { return e.k === 'taxilane'; }).forEach(function (e) { L.polyline(e.g, Object.assign({ color: '#C9A400', weight: 2, dashArray: '6 5' }, P)).addTo(gnd.layer); });
+  els.filter(function (e) { return e.k === 'taxiway' && !e.n; }).forEach(function (e) {
+    var w = Math.max(5, Math.min(30, (e.w || 18) / mpp));
+    L.polyline(e.g, Object.assign({ color: '#000', weight: w + 3, opacity: 0.85 }, P)).addTo(gnd.layer);
+    L.polyline(e.g, Object.assign({ color: '#4A4F57', weight: w }, P)).addTo(gnd.layer);
+    L.polyline(e.g, Object.assign({ color: '#FFD60A', weight: 2 }, P)).addTo(gnd.layer);
+  });
+  els.filter(function (e) { return e.k === 'runway' && !e.n; }).forEach(function (e) {
+    var w = Math.max(8, (e.w || 30) / mpp);
+    L.polyline(e.g, Object.assign({ color: '#FFFFFF', weight: w + 4 }, P)).addTo(gnd.layer);
+    L.polyline(e.g, Object.assign({ color: '#15181D', weight: w }, P)).addTo(gnd.layer);
+    L.polyline(e.g, Object.assign({ color: '#FFFFFF', weight: 2, dashArray: '14 12' }, P)).addTo(gnd.layer);
+    var ends = String(e.r).split('/');
+    if (ends.length === 2 && e.g.length > 1) { gndLabel(e.g[0], ends[0], 'glab rwy').addTo(gnd.layer); gndLabel(e.g[e.g.length - 1], ends[1], 'glab rwy').addTo(gnd.layer); }
+  });
+  els.filter(function (e) { return e.k === 'holding_position'; }).forEach(function (e) {
+    if (e.n) L.circleMarker(e.g[0], Object.assign({ radius: 6, color: '#fff', weight: 2, fillColor: '#FF453A', fillOpacity: 1 }, P)).addTo(gnd.layer);
+    else { L.polyline(e.g, Object.assign({ color: '#FF453A', weight: 5 }, P)).addTo(gnd.layer); L.polyline(e.g, Object.assign({ color: '#FFD60A', weight: 1.5, dashArray: '4 3' }, P)).addTo(gnd.layer); }
+  });
+  if (z >= 15) els.filter(function (e) { return e.k === 'taxiway' && !e.n && e.r; }).forEach(function (e) {   // taxiway names, like the signs
+    var mid = e.g[Math.floor(e.g.length / 2)]; gndLabel(mid, e.r, 'glab twy').addTo(gnd.layer);
+  });
+  if (z >= 17) els.filter(function (e) { return (e.k === 'parking_position' || e.k === 'gate') && e.n && e.r; }).forEach(function (e) { gndLabel(e.g[0], e.r, 'glab park').addTo(gnd.layer); });
+}
+map.on('zoomend', function () { if (gnd.on) drawGround(); });
+function gndEnter(apt, manual) {
+  if (gnd.on && gnd.apt && gnd.apt.id === apt.id) return;
+  gnd.on = true; gnd.apt = apt; gnd.manual = !!manual; gnd.data = null;
+  gnd.prevZoom = map.getZoom(); gnd.prevBase = baseName;
+  if (navigator.onLine && baseName !== 'Satellite') setBase('Satellite');
+  if (!gnd.mask) gnd.mask = L.rectangle([[-85, -180], [85, 180]], { pane: 'gndMask', stroke: false, fillColor: '#0E1116', interactive: false });
+  gnd.mask.setStyle({ fillOpacity: navigator.onLine ? 0.45 : 0.85 }).addTo(map);
+  gnd.layer.addTo(map); $('bGround').classList.add('on');
+  $('gndChip').style.display = 'flex'; $('gndChipT').textContent = 'GROUND · ' + apt.id + ' · loading taxiways…';
+  map.setZoom(16); if (!follow) toggleFollow(); else if (me) map.panTo([me.lat, me.lon]);
+  gndLoad(apt).then(function (d) {
+    if (!gnd.on || gnd.apt.id !== apt.id) return;
+    gnd.data = d; drawGround();
+    var n = d.el.filter(function (e) { return e.k === 'taxiway'; }).length;
+    $('gndChipT').textContent = 'GROUND · ' + apt.id + (n ? '' : ' · no taxiway data');
+  }).catch(function (e) { $('gndChipT').textContent = 'GROUND · ' + apt.id + ' · ' + (navigator.onLine ? 'map data: ' + e.message : 'taxiways not saved'); });
+}
+function gndLeave() {
+  if (!gnd.on) return;
+  gnd.on = false; gnd.layer.clearLayers(); map.removeLayer(gnd.layer); if (gnd.mask) map.removeLayer(gnd.mask);
+  $('gndChip').style.display = 'none'; $('bGround').classList.remove('on');
+  if (gnd.prevBase && gnd.prevBase !== baseName) setBase(gnd.prevBase);
+  if (gnd.prevZoom != null) map.setZoom(Math.min(gnd.prevZoom, 12));
+}
+function toggleGround() {   // the Taxi button: on at the nearest airport, or off
+  if (gnd.on) { gnd.userOff = true; gndLeave(); return; }
+  gnd.userOff = false;
+  loadUsApts(function () { var a = me && usApts ? nearestApts(1)[0] : null; if (!a) { setStatus('Taxi view: waiting for GPS'); return; } gndEnter(a, true); });
+}
+function gndDiagram() {   // the FAA airport diagram for this airport (or its Chart Supplement entry when it has none)
+  if (!gnd.apt) return;
+  chList(gnd.apt.id).then(function (d) {
+    var apd = (d.charts || []).filter(function (c) { return c.c === 'APD'; })[0];
+    if (apd) viewChart('tpp', d.cycle, apd.f, (d.icao || d.id) + ' airport diagram');
+    else if (d.cs && d.cs.length) viewChart('cs', d.csEd, d.cs[0], (d.icao || d.id) + ' Chart Supplement');
+    else openCharts(gnd.apt.id);
+  }).catch(function () { openCharts(gnd.apt.id); });
+}
+/* automatic: on the ground (under 40 kt, under 300 ft above the field, within 3 nm) it comes on; above 500 ft or 4 nm away it goes */
+var gndChecked = 0;
+function checkGround() {
+  if (!me || Date.now() - gndChecked < 3000) return; gndChecked = Date.now();
+  loadUsApts(function () {
+    if (!usApts) return;
+    var a = nearestApts(1)[0]; if (!a) return;
+    var agl = me.alt == null || a.elev == null ? null : me.alt - a.elev;
+    if (gnd.on) {
+      var far = nmBetween([me.lat, me.lon], [gnd.apt.lat, gnd.apt.lon]);
+      if ((agl != null && agl > 500) || far > 4) gndLeave();
+      return;
+    }
+    if (gnd.userOff) { if ((agl != null && agl > 500) || a.d > 4) gnd.userOff = false; return; }
+    var onGround = me.gs < 40 && a.d < 3 && (agl == null ? a.d < 1.5 : agl < 300);
+    if (onGround) gndEnter(a, false);
+  });
+}
+function saveRouteGround(ids) {   // taxiway data for the route airports, for offline use
+  loadUsApts(function () {
+    (ids || []).forEach(function (id) {
+      var p = (route.points || []).filter(function (q) { return q.id === id; })[0];
+      var a = p ? { id: id, lat: p.lat, lon: p.lon } : null; if (!a) return;
+      caches.open(CHART_CACHE).then(function (c) { return c.delete(gndKey(id)); }).then(function () { return gndLoad(a); }).catch(function () {});
+    });
+  });
+}
 
 // ---------- hide or show the extra buttons (Direct to, Emergency and Plan always stay) ----------
 var btnsHidden = recall('btnsHidden', false);
@@ -1109,7 +1252,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v25') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v26') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
