@@ -376,6 +376,7 @@ function pointPopup(id, lat, lon, type, detail) {
     b('+ Add to route', "addAeroPoint('" + id + "'," + lat + ',' + lon + ",'" + type + "')", '#C000C0') +
     (type === 'AIRPORT' ? b('⚑ Make this my destination', "setDestination('" + id + "'," + lat + ',' + lon + ")", '#FF9F0A') : '') +
     (type === 'AIRPORT' ? b('📄 Charts and Chart Supplement', "openCharts('" + id + "')", '#2F8CFF') : '') +
+    (type === 'AIRPORT' ? b('🛬 Taxi view (taxiways)', "gndAt('" + id + "'," + lat + ',' + lon + ")", '#3A4352') : '') +
     (type === 'AIRPORT' ? '<div id="fq_' + id.replace(/[^A-Z0-9]/gi, '') + '" style="margin-top:8px;font-size:12px;color:#555">Loading frequencies…</div>' : '') + '</div>';
 }
 function bindPoint(marker, id, lat, lon, type, detail) {
@@ -1157,7 +1158,8 @@ function gndEnter(apt, manual) {
   gnd.mask.setStyle({ fillOpacity: navigator.onLine ? 0.45 : 0.85 }).addTo(map);
   gnd.layer.addTo(map); $('bGround').classList.add('on');
   $('gndChip').style.display = 'flex'; $('gndChipT').textContent = 'GROUND · ' + apt.id + ' · loading taxiways…';
-  map.setZoom(16); if (!follow) toggleFollow(); else if (me) map.panTo([me.lat, me.lon]);
+  if (manual) { if (follow) toggleFollow(); map.setView([apt.lat, apt.lon], 16); }
+  else { map.setZoom(16); if (!follow) toggleFollow(); else if (me) map.panTo([me.lat, me.lon]); }
   gndLoad(apt).then(function (d) {
     if (!gnd.on || gnd.apt.id !== apt.id) return;
     gnd.data = d; drawGround();
@@ -1172,10 +1174,16 @@ function gndLeave() {
   if (gnd.prevBase && gnd.prevBase !== baseName) setBase(gnd.prevBase);
   if (gnd.prevZoom != null) map.setZoom(Math.min(gnd.prevZoom, 12));
 }
+function gndAt(id, lat, lon) { map.closePopup(); if (gnd.on) gndLeave(); gnd.userOff = false; gndEnter({ id: id, lat: lat, lon: lon }, true); }
 function toggleGround() {   // the Taxi button: on at the nearest airport, or off
   if (gnd.on) { gnd.userOff = true; gndLeave(); return; }
   gnd.userOff = false;
-  loadUsApts(function () { var a = me && usApts ? nearestApts(1)[0] : null; if (!a) { setStatus('Taxi view: waiting for GPS'); return; } gndEnter(a, true); });
+  loadUsApts(function () {
+    if (!usApts) return;
+    var c = map.getCenter(), ref = follow && me ? [me.lat, me.lon] : [c.lat, c.lng];
+    var a = usApts.map(function (x) { return { id: x[0], lat: x[1], lon: x[2], name: x[3], elev: x[6], d: nmBetween(ref, [x[1], x[2]]) }; }).sort(function (x, y) { return x.d - y.d; })[0];
+    if (a) gndEnter(a, true);
+  });
 }
 function gndDiagram() {   // the FAA airport diagram for this airport (or its Chart Supplement entry when it has none)
   if (!gnd.apt) return;
@@ -1196,6 +1204,7 @@ function checkGround() {
     var agl = me.alt == null || a.elev == null ? null : me.alt - a.elev;
     if (gnd.on) {
       var far = nmBetween([me.lat, me.lon], [gnd.apt.lat, gnd.apt.lon]);
+      if (gnd.manual) { if (me.gs > 60 && agl != null && agl > 500) gndLeave(); return; }   // opened by hand: stays until X, or until you are flying
       if ((agl != null && agl > 500) || far > 4) gndLeave();
       return;
     }
@@ -1252,7 +1261,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v26') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v27') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
