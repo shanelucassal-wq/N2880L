@@ -111,6 +111,7 @@
   <button style="background:rgba(255,69,58,.85);border-color:#FF453A;color:#fff" onclick="showEm()">EMERG</button>
   <button id="bHide" onclick="toggleBtns()">Hide ▴</button>
   <div id="optBtns" style="display:flex;flex-direction:column;gap:8px">
+    <button onclick="location.href='sv.html'">SV</button>
     <button onclick="openCharts()">Charts</button>
     <button id="bGround" onclick="toggleGround()">Taxi</button>
     <button id="bPlate" onclick="togglePlate()">Plate</button>
@@ -1582,7 +1583,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v31') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v32') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });

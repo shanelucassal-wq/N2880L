@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<title>N2880L Synthetic Vision</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:-apple-system,Roboto,"Segoe UI",Arial,sans-serif;-webkit-user-select:none;user-select:none}
+  #wrap{position:fixed;inset:0;background:#000}
+  canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+  #bar{position:fixed;top:calc(6px + env(safe-area-inset-top));right:6px;display:flex;gap:6px;z-index:5}
+  #bar button{background:rgba(30,30,30,.85);color:#fff;border:1px solid #555;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:600}
+  #bar button.on{background:#0A84FF;border-color:#0A84FF}
+  #note{position:fixed;left:6px;top:calc(6px + env(safe-area-inset-top));z-index:5;color:#FFD60A;font-size:11px;font-weight:700;background:rgba(0,0,0,.55);padding:3px 6px;border-radius:5px;pointer-events:none}
+  #msg{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:6;color:#fff;background:rgba(0,0,0,.75);padding:6px 10px;border-radius:8px;font-size:13px;display:none;max-width:90%;text-align:center}
+  #help{position:fixed;inset:0;background:rgba(0,0,0,.92);color:#ddd;z-index:9;display:none;overflow:auto;padding:18px;font-size:14px;line-height:1.45}
+  #help h2{color:#fff;margin:4px 0 10px}#help b{color:#fff}
+  #help button{background:#0A84FF;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px;margin-top:12px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="bg"></canvas>
+  <canvas id="gl"></canvas>
+  <canvas id="hud"></canvas>
+</div>
+<div id="note">GPS DERIVED</div>
+<div id="bar">
+  <button onclick="location.href='map.html'">Map</button>
+  <button id="bDemo" onclick="toggleDemo()">Demo</button>
+  <button onclick="saveTerrain()">Save terrain</button>
+  <button onclick="$('help').style.display='block'">?</button>
+</div>
+<div id="msg"></div>
+<div id="help">
+  <h2>Synthetic vision</h2>
+  <p><b>What you see.</b> Terrain drawn from elevation data around you, looking along your GPS track. Runways from your airport file are drawn in white. Terrain within 100 ft of your altitude (or above you) turns <b style="color:#FF453A">red</b>; terrain within 1,000 ft below you turns <b style="color:#FFD60A">yellow</b>.</p>
+  <p><b>Left tape:</b> GPS groundspeed in knots (not airspeed). <b>Right tape:</b> GPS altitude in feet, corrected with the same GPS altitude correction as the map. The cyan bug is the altitude from your route. The thin bar at the far right is vertical speed. <b>Bottom:</b> GPS track. Under the altitude tape is your height above the terrain (AGL).</p>
+  <p><b>Important: the bank and pitch are not an attitude indicator.</b> A phone cannot sense attitude in a coordinated turn. Bank is worked out from how fast your track is turning, and pitch from your climb or descent angle. Both lag the airplane by a second or two and are wrong in a slip or a skid. Never use this display to control the airplane. A real attitude source (an AHRS receiver) would be needed for that.</p>
+  <p><b>TERRAIN</b> appears in amber when your path is predicted to come within 500 ft of the ground in the next 60 seconds, and in red within 100 ft in the next 30 seconds. It is turned off within 2 nm of an airport. This is an awareness aid, not a certified terrain warning system.</p>
+  <p><b>No signal in flight?</b> Tap <b>Save terrain</b> on the ground before you go. It saves the terrain along your route and around where you are. Terrain you have already looked at is saved too.</p>
+  <p><b>Demo</b> flies a practice approach to KCRW runway 23 so you can see it working on the ground.</p>
+  <button onclick="$('help').style.display='none'">Close</button>
+</div>
+<script>
+/* ===== N2880L synthetic vision. Terrain: AWS Terrain Tiles (terrarium), free and public. Planning and awareness aid only. ===== */
+function $(id) { return document.getElementById(id); }
+function recall(k, d) { try { var v = localStorage.getItem('n2880l_map_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+var TERR = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/', TZ = 11, STEP = 4, FT = 3.28084, R_EARTH = 6371000;
+var D2R = Math.PI / 180;
+function msg(t, ms) { var m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); msg.h = setTimeout(function () { m.style.display = 'none'; }, ms || 3500); }
+
+/* ---------- local flat coordinates (meters east, north) around an origin ---------- */
+var O = null;   // { lat, lon, kx, ky }
+function setOrigin(lat, lon) { O = { lat: lat, lon: lon, kx: Math.cos(lat * D2R) * 111320, ky: 110540 }; }
+function toXY(lat, lon) { return [(lon - O.lon) * O.kx, (lat - O.lat) * O.ky]; }
+function fromXY(x, y) { return [O.lat + y / O.ky, O.lon + x / O.kx]; }
+function tileOf(lat, lon, z) { var n = Math.pow(2, z); return [Math.floor((lon + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(lat * D2R) + 1 / Math.cos(lat * D2R)) / Math.PI) / 2 * n)]; }
+function tileLatLon(x, y, z) { var n = Math.pow(2, z), lon = x / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) / D2R; return [lat, lon]; }
+
+/* ---------- WebGL terrain ---------- */
+var gl, prog, loc = {}, tiles = {}, rwyBuf = null;
+var VS = 'attribute vec3 p;attribute vec3 n;uniform mat4 M;uniform vec3 cam;varying vec3 vN;varying vec3 vP;varying float vD;' +
+  'void main(){vec3 q=p;vec2 d=q.xy-cam.xy;float r2=dot(d,d);q.z-=r2/12742000.0;vN=n;vP=p;vD=sqrt(r2);gl_Position=M*vec4(q,1.0);}';
+var FS = 'precision highp float;varying vec3 vN;varying vec3 vP;varying float vD;uniform float acAlt;uniform float taws;uniform float solid;uniform float far;' +
+  'void main(){vec3 c;' +
+  'if(solid>0.5){c=vec3(0.85,0.85,0.85);}else{' +
+  'float e=vP.z;' +
+  'vec3 c0=vec3(0.20,0.36,0.17),c1=vec3(0.36,0.42,0.19),c2=vec3(0.47,0.36,0.21),c3=vec3(0.55,0.47,0.38);' +
+  'c=e<400.0?mix(c0,c1,e/400.0):e<1200.0?mix(c1,c2,(e-400.0)/800.0):mix(c2,c3,clamp((e-1200.0)/1500.0,0.0,1.0));' +
+  'if(e<1.0)c=vec3(0.13,0.27,0.48);' +
+  'if(taws>0.5){float dz=e-acAlt;if(dz>-30.5)c=vec3(0.86,0.12,0.10);else if(dz>-305.0)c=mix(vec3(0.90,0.78,0.10),c,0.25);}' +
+  'float L=0.42+0.7*max(dot(normalize(vN),normalize(vec3(-0.45,0.55,0.70))),0.0);c*=L;' +
+  'vec2 g=abs(fract(vP.xy/1000.0+0.5)-0.5)*1000.0;float w=max(vD*0.0012,3.0);float gl1=1.0-smoothstep(w,w*2.0,min(g.x,g.y));c=mix(c,c*0.72,gl1*(1.0-smoothstep(4000.0,15000.0,vD)));}' +
+  'vec3 haze=vec3(0.62,0.70,0.78);float f=smoothstep(far*0.35,far*0.92,vD);c=mix(c,haze,f);' +
+  'gl_FragColor=vec4(c,1.0-smoothstep(far*0.92,far,vD));}';
+function initGL() {
+  var cv = $('gl');
+  gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: true });
+  if (!gl) { msg('This phone cannot draw 3D (WebGL is off).', 8000); return false; }
+  function sh(t, s) { var o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
+  prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  gl.useProgram(prog);
+  ['p', 'n'].forEach(function (a) { loc[a] = gl.getAttribLocation(prog, a); });
+  ['M', 'cam', 'acAlt', 'taws', 'solid', 'far'].forEach(function (u) { loc[u] = gl.getUniformLocation(prog, u); });
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  return true;
+}
+function decodeTile(img) {
+  var c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+  var d = x.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
+  for (var i = 0; i < 65536; i++) h[i] = Math.max(0, d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768);
+  return h;
+}
+function loadImg(url) {
+  return fetch(url, { mode: 'cors' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+    .then(function (b) { return window.createImageBitmap ? createImageBitmap(b) : new Promise(function (ok, no) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = no; im.src = URL.createObjectURL(b); }); });
+}
+function tileKey(x, y) { return TZ + '/' + x + '/' + y; }
+function getTile(x, y) {
+  var k = tileKey(x, y);
+  if (tiles[k]) return;
+  tiles[k] = { state: 'loading' };
+  loadImg(TERR + k + '.png').then(function (img) { var h = decodeTile(img); tiles[k] = { state: 'ready', h: h, x: x, y: y }; buildMesh(tiles[k]); })
+    .catch(function () { tiles[k] = { state: 'fail', t: Date.now() }; });
+}
+// elevation (meters) at a lat/lon from loaded tiles, or null
+function elevAt(lat, lon) {
+  var n = Math.pow(2, TZ), fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(lat * D2R) + 1 / Math.cos(lat * D2R)) / Math.PI) / 2 * n;
+  var t = tiles[tileKey(Math.floor(fx), Math.floor(fy))]; if (!t || t.state !== 'ready') return null;
+  var px = Math.min(255, Math.max(0, (fx - Math.floor(fx)) * 256)), py = Math.min(255, Math.max(0, (fy - Math.floor(fy)) * 256));
+  var x0 = Math.floor(px), y0 = Math.floor(py), x1 = Math.min(255, x0 + 1), y1 = Math.min(255, y0 + 1), ax = px - x0, ay = py - y0, h = t.h;
+  return (h[y0 * 256 + x0] * (1 - ax) + h[y0 * 256 + x1] * ax) * (1 - ay) + (h[y1 * 256 + x0] * (1 - ax) + h[y1 * 256 + x1] * ax) * ay;
+}
+function buildMesh(t) {
+  if (!O || !gl) return;
+  var N = 256 / STEP + 1, pos = new Float32Array(N * N * 3), nor = new Float32Array(N * N * 3), H = new Float32Array(N * N);
+  for (var j = 0; j < N; j++) for (var i = 0; i < N; i++) {
+    var px = Math.min(255, i * STEP), py = Math.min(255, j * STEP), ll = tileLatLon(t.x + i * STEP / 256, t.y + j * STEP / 256, TZ), xy = toXY(ll[0], ll[1]), k = j * N + i;
+    var hh = t.h[py * 256 + px]; H[k] = hh;
+    pos[k * 3] = xy[0]; pos[k * 3 + 1] = xy[1]; pos[k * 3 + 2] = hh;
+  }
+  for (j = 0; j < N; j++) for (i = 0; i < N; i++) {
+    var k2 = j * N + i, l = j * N + Math.max(0, i - 1), r = j * N + Math.min(N - 1, i + 1), u = Math.max(0, j - 1) * N + i, d = Math.min(N - 1, j + 1) * N + i;
+    var dx = pos[r * 3] - pos[l * 3], dy = pos[u * 3 + 1] - pos[d * 3 + 1];
+    var gx = (H[r] - H[l]) / (dx || 1), gy = (H[u] - H[d]) / (dy || 1), m = Math.sqrt(gx * gx + gy * gy + 1);
+    nor[k2 * 3] = -gx / m; nor[k2 * 3 + 1] = -gy / m; nor[k2 * 3 + 2] = 1 / m;
+  }
+  var idx = new Uint16Array((N - 1) * (N - 1) * 6), q = 0;
+  for (j = 0; j < N - 1; j++) for (i = 0; i < N - 1; i++) { var a = j * N + i, b = a + 1, c = a + N, e = c + 1; idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = e; }
+  if (t.vb) { gl.deleteBuffer(t.vb); gl.deleteBuffer(t.nb); gl.deleteBuffer(t.ib); }
+  t.vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, t.vb); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+  t.nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, t.nb); gl.bufferData(gl.ARRAY_BUFFER, nor, gl.STATIC_DRAW);
+  t.ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, t.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  t.count = idx.length;
+}
+var RAD_TILES = 2;   // 5 x 5 tiles at zoom 11: about 75 km square in West Virginia
+function needTiles(lat, lon) {
+  var c = tileOf(lat, lon, TZ), want = {};
+  for (var dy = -RAD_TILES; dy <= RAD_TILES; dy++) for (var dx = -RAD_TILES; dx <= RAD_TILES; dx++) { var x = c[0] + dx, y = c[1] + dy; want[tileKey(x, y)] = 1;
+    var t = tiles[tileKey(x, y)]; if (!t || (t.state === 'fail' && Date.now() - t.t > 30000)) { delete tiles[tileKey(x, y)]; getTile(x, y); } }
+  Object.keys(tiles).forEach(function (k) {   // free tiles far away
+    if (want[k]) return; var p = k.split('/'), ddx = Math.abs(+p[1] - c[0]), ddy = Math.abs(+p[2] - c[1]);
+    if (ddx > RAD_TILES + 2 || ddy > RAD_TILES + 2) { var t = tiles[k]; if (t.vb) { gl.deleteBuffer(t.vb); gl.deleteBuffer(t.nb); gl.deleteBuffer(t.ib); } delete tiles[k]; }
+  });
+}
+function recenter(lat, lon) {
+  setOrigin(lat, lon);
+  Object.keys(tiles).forEach(function (k) { if (tiles[k].state === 'ready') buildMesh(tiles[k]); });
+  buildRunways();
+}
+
+/* ---------- runways from the map's airport files ---------- */
+var RWYS = null, APTS = null;
+fetch('us-runways.json').then(function (r) { return r.json(); }).then(function (d) { RWYS = d; buildRunways(); }).catch(function () {});
+fetch('us-airports.json').then(function (r) { return r.json(); }).then(function (d) { APTS = d; buildRunways(); }).catch(function () {});
+function buildRunways() {
+  if (!O || !RWYS || !APTS || !gl) return;
+  var pos = [], nor = [], W = 30;   // runways drawn 100 ft wide
+  APTS.forEach(function (a) {
+    var xy = toXY(a[1], a[2]); if (Math.abs(xy[0]) > 60000 || Math.abs(xy[1]) > 60000) return;
+    (RWYS[a[0]] || []).forEach(function (r) {
+      var p1 = toXY(r[1], r[2]), p2 = toXY(r[4], r[5]), dx = p2[0] - p1[0], dy = p2[1] - p1[1], L = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / L * W / 2, ny = dx / L * W / 2;
+      var z = (a[6] || 0) / FT;
+      [[r[1], r[2]], [(r[1] + r[4]) / 2, (r[2] + r[5]) / 2], [r[4], r[5]]].forEach(function (pt) { var e = elevAt(pt[0], pt[1]); if (e != null) z = Math.max(z, e); });
+      z += 2;
+      var A = [p1[0] + nx, p1[1] + ny], B = [p1[0] - nx, p1[1] - ny], C = [p2[0] - nx, p2[1] - ny], D = [p2[0] + nx, p2[1] + ny];
+      [A, B, C, A, C, D].forEach(function (v) { pos.push(v[0], v[1], z); nor.push(0, 0, 1); });
+    });
+  });
+  if (!rwyBuf) rwyBuf = { vb: gl.createBuffer(), nb: gl.createBuffer() };
+  gl.bindBuffer(gl.ARRAY_BUFFER, rwyBuf.vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, rwyBuf.nb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nor), gl.STATIC_DRAW);
+  rwyBuf.count = pos.length / 3;
+}
+function nearestAptNm(lat, lon) {
+  if (!APTS) return 99; var b = 99;
+  for (var i = 0; i < APTS.length; i++) { var a = APTS[i]; if (Math.abs(a[1] - lat) > 0.1 || Math.abs(a[2] - lon) > 0.13) continue; var d = Math.hypot((a[1] - lat) * 60, (a[2] - lon) * 60 * Math.cos(lat * D2R)); if (d < b) b = d; }
+  return b;
+}
+
+/* ---------- matrices ---------- */
+function persp(fovy, asp, n, f) { var t = 1 / Math.tan(fovy / 2); return [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; }
+function mul(a, b) { var o = new Array(16); for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+// camera basis for a track (deg true), pitch and roll (deg, right wing down positive)
+function basis(h, p, r) {
+  h *= D2R; p *= D2R; r *= D2R;
+  var f = [Math.sin(h) * Math.cos(p), Math.cos(h) * Math.cos(p), Math.sin(p)], rt = [Math.cos(h), -Math.sin(h), 0];
+  var up = [rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]];
+  var cr = Math.cos(r), sr = Math.sin(r);
+  var r2 = [rt[0] * cr - up[0] * sr, rt[1] * cr - up[1] * sr, rt[2] * cr - up[2] * sr], u2 = [up[0] * cr + rt[0] * sr, up[1] * cr + rt[1] * sr, up[2] * cr + rt[2] * sr];
+  return { f: f, r: r2, u: u2 };
+}
+function viewM(e, B) {
+  var R = B.r, U = B.u, F = B.f, d = function (a) { return a[0] * e[0] + a[1] * e[1] + a[2] * e[2]; };
+  return [R[0], U[0], -F[0], 0, R[1], U[1], -F[1], 0, R[2], U[2], -F[2], 0, -d(R), -d(U), d(F), 1];
+}
+
+/* ---------- aircraft state from GPS (or the demo) ---------- */
+var S = { lat: null, lon: null, alt: null, gs: 0, trk: 0, vs: 0, rate: 0, t: 0, ok: false };   // last fix
+var V = { pitch: 0, roll: 0, trk: 0 };                                                           // smoothed display values
+var prev = null, demo = null;
+function fix(lat, lon, altFt, gsKt, trk, t) {
+  if (prev) {
+    var dt = (t - prev.t) / 1000;
+    if (dt > 0.2 && dt < 10) {
+      var dtr = ((trk - prev.trk + 540) % 360) - 180;
+      S.rate = gsKt > 30 ? S.rate * 0.4 + (dtr / dt) * 0.6 : 0;
+      if (altFt != null && prev.alt != null) S.vs = S.vs * 0.5 + ((altFt - prev.alt) / dt * 60) * 0.5;
+    }
+  }
+  prev = { t: t, trk: trk, alt: altFt };
+  S.lat = lat; S.lon = lon; S.alt = altFt; S.gs = gsKt; S.trk = trk; S.t = t; S.ok = true;
+  if (!O || Math.hypot.apply(null, toXY(lat, lon)) > 12000) recenter(lat, lon);
+  needTiles(lat, lon);
+}
+var lastP = null;
+function onGps(pos) {
+  if (demo) return;
+  var c = pos.coords, gs = c.speed != null ? c.speed * 1.94384 : 0, trk = S.trk;
+  if (c.heading != null && !isNaN(c.heading) && gs > 5) trk = c.heading;
+  else if (lastP) { var dx = (c.longitude - lastP[1]) * Math.cos(c.latitude * D2R), dy = c.latitude - lastP[0]; if (Math.hypot(dx, dy) * 60 > 0.006) trk = (Math.atan2(dx, dy) / D2R + 360) % 360; }
+  if (!lastP || Math.hypot(c.longitude - lastP[1], c.latitude - lastP[0]) * 60 > 0.006) lastP = [c.latitude, c.longitude];
+  var alt = c.altitude != null ? c.altitude * FT + (recall('gpsBias', null) || 0) : null;
+  fix(c.latitude, c.longitude, alt, gs, trk, pos.timestamp || Date.now());
+}
+if (navigator.geolocation) navigator.geolocation.watchPosition(onGps, function (e) { if (!demo) msg('GPS: ' + e.message, 5000); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+// position now, carried forward from the last fix so the picture moves smoothly between GPS updates
+function nowState() {
+  if (!S.ok) return null;
+  var dt = Math.min(3, Math.max(0, ((demo ? demo.now() : Date.now()) - S.t) / 1000));
+  var trk = S.trk + S.rate * dt, d = S.gs * 0.514444 * dt, xy = toXY(S.lat, S.lon);
+  var mid = (S.trk + S.rate * dt / 2) * D2R, ll = fromXY(xy[0] + Math.sin(mid) * d, xy[1] + Math.cos(mid) * d);
+  return { lat: ll[0], lon: ll[1], alt: S.alt == null ? null : S.alt + S.vs / 60 * dt, trk: (trk + 360) % 360, gs: S.gs, vs: S.vs, rate: S.rate };
+}
+
+/* ---------- demo: practice approach to KCRW runway 23 ---------- */
+function toggleDemo() {
+  if (demo) { demo = null; $('bDemo').classList.remove('on'); S.ok = false; prev = null; msg('Demo off. Back to GPS.'); return; }
+  var thr = [38.38228, -81.58431], crs = 227, elev = 947;
+  var DO = { lat: thr[0], lon: thr[1], kx: Math.cos(thr[0] * D2R) * 111320, ky: 110540 };   // the demo's own fixed frame
+  var nm = 1852, dir = function (b) { return [Math.sin(b * D2R), Math.cos(b * D2R)]; }, add = function (p, b, m) { var v = dir(b); return [p[0] + v[0] * m, p[1] + v[1] * m]; };
+  var T = [0, 0], fap = add(T, crs + 180, 8 * nm), vT = 100 * 0.514444, rr = vT / (3 * D2R), ctr = add(fap, crs + 90, rr), ts = add(ctr, crs + 180, rr), st = add(ts, crs + 180 - 90, 3 * nm);
+  var leg1 = 3 * nm / vT, turn = 30, vF = 90 * 0.514444, leg3 = 8 * nm / vF, total = leg1 + turn + leg3;
+  var gpAlt = elev + 8 * 318.4 * 1.0;   // 3 degree path: about 318 ft per nm
+  function at(s) {   // seconds into the demo -> lat, lon, alt, gs, trk
+    var x, y, a, g, h;
+    if (s < leg1) { var p = add(st, crs - 90, vT * s); x = p[0]; y = p[1]; a = gpAlt; g = 100; h = crs - 90; }
+    else if (s < leg1 + turn) { h = crs - 90 + 3 * (s - leg1); var q = add(ctr, h + 270, rr); x = q[0]; y = q[1]; a = gpAlt; g = 100; }
+    else { var u = Math.min(s - leg1 - turn, leg3), p3 = add(fap, crs, vF * u); x = p3[0]; y = p3[1]; a = elev + (8 * nm - vF * u) / nm * 318.4 + 50; g = 90; h = crs; }
+    var ll = [DO.lat + y / DO.ky, DO.lon + x / DO.kx]; return [ll[0], ll[1], a, g, (h + 360) % 360];
+  }
+  var t0 = Date.now();
+  demo = { now: function () { return Date.now(); }, tick: null };
+  $('bDemo').classList.add('on'); S.ok = false; prev = null; recenter(thr[0], thr[1]);
+  msg('Demo: practice approach to KCRW runway 23.', 4000);
+  (function step() {
+    if (!demo) return;
+    var s = (Date.now() - t0) / 1000; if (s > total + 3) { t0 = Date.now(); s = 0; prev = null; }
+    var p = at(Math.min(s, total)); fix(p[0], p[1], p[2], p[3], p[4], Date.now());
+    demo.tick = setTimeout(step, 1000);
+  })();
+}
+
+/* ---------- save terrain for offline use ---------- */
+function saveTerrain() {
+  var pts = [], route = recall('route', null), here = nowState();
+  if (here) pts.push([here.lat, here.lon]);
+  if (route && route.points) for (var i = 0; i < route.points.length; i++) {
+    var a = route.points[i], b = route.points[i + 1] || a, n = Math.max(1, Math.ceil(Math.hypot((b.lat - a.lat) * 60, (b.lon - a.lon) * 60 * Math.cos(a.lat * D2R)) / 3));
+    for (var k = 0; k <= n; k++) pts.push([a.lat + (b.lat - a.lat) * k / n, a.lon + (b.lon - a.lon) * k / n]);
+  }
+  if (!pts.length) { msg('No position or route yet. Plan a route in the app, or wait for GPS.'); return; }
+  var want = {};
+  pts.forEach(function (p) { var c = tileOf(p[0], p[1], TZ); for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) want[tileKey(c[0] + dx, c[1] + dy)] = 1; });
+  var keys = Object.keys(want), done = 0, bad = 0;
+  msg('Saving terrain: 0 of ' + keys.length + '…', 60000);
+  var q = keys.slice();
+  function next() {
+    var k = q.shift(); if (!k) return;
+    fetch(TERR + k + '.png', { mode: 'cors' }).then(function (r) { if (!r.ok) bad++; }).catch(function () { bad++; })
+      .then(function () { done++; msg('Saving terrain: ' + done + ' of ' + keys.length + '…', 60000); if (done === keys.length) msg('Terrain saved for ' + (route && route.points ? 'your route and ' : '') + 'where you are' + (bad ? ' (' + bad + ' tiles failed, try again)' : '') + '.', 6000); next(); });
+  }
+  for (var w = 0; w < 4; w++) next();
+}
+
+/* ---------- drawing ---------- */
+var bg = $('bg'), hud = $('hud'), bx = bg.getContext('2d'), hx = hud.getContext('2d'), DPR = 1, Wd = 0, Ht = 0, FOVY = 34;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2); Wd = innerWidth; Ht = innerHeight;
+  [bg, $('gl'), hud].forEach(function (c) { c.width = Math.round(Wd * DPR); c.height = Math.round(Ht * DPR); });
+  if (gl) gl.viewport(0, 0, $('gl').width, $('gl').height);
+}
+addEventListener('resize', resize);
+function pxPerDeg() { return (Ht / 2) / Math.tan(FOVY / 2 * D2R); }   // pixels per unit tan(angle)
+
+function frame() {
+  requestAnimationFrame(frame);
+  var st = nowState();
+  var air = st && st.gs > 35;
+  var tPitch = air ? Math.atan2(st.vs / 60 * 0.3048, st.gs * 0.514444) / D2R : 0;
+  var tRoll = air ? Math.atan(st.gs * 0.514444 * st.rate * D2R / 9.81) / D2R : 0;
+  tRoll = Math.max(-60, Math.min(60, tRoll)); tPitch = Math.max(-20, Math.min(20, tPitch));
+  V.pitch += (tPitch - V.pitch) * 0.08; V.roll += (tRoll - V.roll) * 0.08;
+  if (st) { var dd = ((st.trk - V.trk + 540) % 360) - 180; V.trk = (V.trk + dd * 0.25 + 360) % 360; }
+  var altM = st && st.alt != null ? st.alt / FT : null, elev = st ? elevAt(st.lat, st.lon) : null;
+  var nearApt = st ? nearestAptNm(st.lat, st.lon) < 3 : false;   // no red and yellow terrain close to an airport (the runway would turn red on short final)
+  var camZ = altM != null ? altM : (elev != null ? elev + 2 : 300);
+  if (elev != null && camZ < elev + 2) camZ = elev + 2;   // never underground (GPS altitude can be low)
+  var dip = Math.acos(R_EARTH / (R_EARTH + Math.max(0, camZ - (elev || 0)))) / D2R;
+  drawBg(V.pitch, V.roll, dip);
+  if (gl && O && st) {
+    var xy = toXY(st.lat, st.lon), eye = [xy[0], xy[1], camZ], B = basis(V.trk, V.pitch, V.roll), far = 38000;
+    var M = mul(persp(FOVY * D2R, Wd / Ht, 15, 80000), viewM(eye, B));
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix4fv(loc.M, false, new Float32Array(M)); gl.uniform3f(loc.cam, eye[0], eye[1], eye[2]);
+    gl.uniform1f(loc.acAlt, altM == null ? -9999 : altM); gl.uniform1f(loc.taws, air && altM != null && !nearApt ? 1 : 0); gl.uniform1f(loc.far, far);
+    gl.uniform1f(loc.solid, 0);
+    Object.keys(tiles).forEach(function (k) { var t = tiles[k]; if (!t.vb) return; drawBuf(t); });
+    if (rwyBuf && rwyBuf.count) { gl.uniform1f(loc.solid, 1); gl.uniform1f(loc.taws, 0); drawBuf(rwyBuf, true); }
+  } else if (gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
+  drawHud(st, elev, air);
+}
+function drawBuf(t, arrays) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, t.vb); gl.enableVertexAttribArray(loc.p); gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, t.nb); gl.enableVertexAttribArray(loc.n); gl.vertexAttribPointer(loc.n, 3, gl.FLOAT, false, 0, 0);
+  if (arrays) gl.drawArrays(gl.TRIANGLES, 0, t.count);
+  else { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, t.ib); gl.drawElements(gl.TRIANGLES, t.count, gl.UNSIGNED_SHORT, 0); }
+}
+// sky and the far ground behind the terrain, tilted with the picture
+function drawBg(pitch, roll, dip) {
+  var c = bx; c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  var k = pxPerDeg(), hy = Math.tan((pitch + dip) * D2R) * k, cx = Wd / 2, cy = Ht / 2, big = Math.hypot(Wd, Ht) * 2;
+  c.save(); c.translate(cx, cy); c.rotate(-roll * D2R); c.translate(0, hy);
+  var g = c.createLinearGradient(0, -Ht, 0, 0); g.addColorStop(0, '#1F5FBF'); g.addColorStop(0.75, '#4A8EDB'); g.addColorStop(1, '#9DBBD6');
+  c.fillStyle = g; c.fillRect(-big, -big, big * 2, big);
+  c.fillStyle = '#9EB3C7'; c.fillRect(-big, 0, big * 2, big);
+  c.restore();
+}
+
+/* ---------- the instrument overlay ---------- */
+function txt(c, s, x, y, size, col, align, bold) { c.font = (bold === false ? '' : 'bold ') + size + 'px Roboto,Arial,sans-serif'; c.fillStyle = col; c.textAlign = align || 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); }
+function drawHud(st, elev, air) {
+  var c = hx; c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, Wd, Ht);
+  var cx = Wd / 2, cy = Ht / 2, k = pxPerDeg(), S2 = Math.min(Wd, Ht);
+  var tapeW = Math.max(54, Math.min(76, Wd * 0.17)), tapeH = Math.min(Ht * 0.62, 420), bottomH = 44;
+  // pitch ladder (rotates with the picture)
+  c.save(); c.translate(cx, cy); c.rotate(-V.roll * D2R);
+  c.beginPath(); c.rect(-S2 * 0.32, -tapeH * 0.42, S2 * 0.64, tapeH * 0.84); c.clip();
+  c.strokeStyle = '#fff'; c.lineWidth = 2; c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 2;
+  for (var p = -30; p <= 30; p += 2.5) {
+    if (p === 0) continue;
+    var y = -Math.tan((p - V.pitch) * D2R) * k, w = p % 10 === 0 ? S2 * 0.17 : p % 5 === 0 ? S2 * 0.09 : S2 * 0.04;
+    c.beginPath(); c.moveTo(-w / 2, y); c.lineTo(w / 2, y); c.stroke();
+    if (p % 10 === 0) { txt(c, Math.abs(p), -w / 2 - 14, y, 13, '#fff'); txt(c, Math.abs(p), w / 2 + 14, y, 13, '#fff'); }
+  }
+  c.restore();
+  // horizon line across the screen
+  c.save(); c.translate(cx, cy); c.rotate(-V.roll * D2R);
+  var hy = Math.tan(V.pitch * D2R) * k; c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(-Wd, hy); c.lineTo(Wd, hy); c.stroke(); c.restore();
+  // roll scale (fixed arc at the top, pointer moves)
+  var rr = Math.min(S2 * 0.36, tapeH * 0.55), rc = [cx, cy];
+  c.save(); c.translate(rc[0], rc[1]); c.strokeStyle = '#fff'; c.fillStyle = '#fff'; c.lineWidth = 2; c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 2;
+  c.beginPath(); c.arc(0, 0, rr, (-90 - 60) * D2R, (-90 + 60) * D2R); c.stroke();
+  [-60, -45, -30, -20, -10, 10, 20, 30, 45, 60].forEach(function (a) { var L = Math.abs(a) === 30 || Math.abs(a) === 60 ? 14 : 8; c.save(); c.rotate(a * D2R); c.beginPath(); c.moveTo(0, -rr); c.lineTo(0, -rr - L); c.stroke(); c.restore(); });
+  c.beginPath(); c.moveTo(0, -rr - 2); c.lineTo(-8, -rr - 14); c.lineTo(8, -rr - 14); c.closePath(); c.fill();   // zero mark
+  c.rotate(-V.roll * D2R); c.fillStyle = air ? '#fff' : '#888';
+  c.beginPath(); c.moveTo(0, -rr + 2); c.lineTo(-9, -rr + 16); c.lineTo(9, -rr + 16); c.closePath(); c.fill();
+  c.restore();
+  // airplane symbol (fixed)
+  c.save(); c.translate(cx, cy); c.lineWidth = 2; c.strokeStyle = '#000'; c.fillStyle = '#FFD60A';
+  var ws = S2 * 0.13;
+  [-1, 1].forEach(function (s) { c.beginPath(); c.moveTo(s * ws * 0.45, -3); c.lineTo(s * (ws * 0.45 + ws), -3); c.lineTo(s * (ws * 0.45 + ws), 4); c.lineTo(s * ws * 0.45 + s * 8, 4); c.lineTo(s * ws * 0.45 + s * 8, 14); c.lineTo(s * ws * 0.45, 14); c.closePath(); c.fill(); c.stroke(); });
+  c.beginPath(); c.rect(-4, -4, 8, 8); c.fill(); c.stroke(); c.restore();
+  // speed tape (GPS groundspeed)
+  var gs = st ? st.gs : null, tx = 6, ty = cy - tapeH / 2;
+  tape(c, tx, ty, tapeW, tapeH, gs, 10, 3.2, false, function (v) { return v >= 0 && v % 10 === 0 ? String(v) : null; }, 'GS KT');
+  // altitude tape (GPS altitude)
+  var alt = st && st.alt != null ? st.alt : null, ax = Wd - tapeW - 22;
+  tape(c, ax, ty, tapeW + 6, tapeH, alt, 100, 0.32, true, function (v) { return v % 100 === 0 ? String(v) : null; }, 'GPS ALT');
+  var route = recall('route', null);   // selected altitude bug: the planned altitude of your route
+  if (route && route.alt && alt != null) {
+    var by = cy - (route.alt - alt) * 0.32;
+    if (by > ty && by < ty + tapeH) { c.fillStyle = '#00E5FF'; c.fillRect(ax - 1, by - 7, 6, 14); }
+    c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(ax, ty - 30, tapeW + 6, 22); txt(c, String(route.alt), ax + (tapeW + 6) / 2, ty - 19, 14, '#00E5FF');
+  }
+  // vertical speed bar at the far right
+  var vx = Wd - 14, vh = tapeH / 2;
+  c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(vx, ty, 10, tapeH);
+  c.strokeStyle = '#fff'; c.lineWidth = 1; [-2000, -1000, 0, 1000, 2000].forEach(function (v) { var yy = cy - v / 2000 * vh; c.beginPath(); c.moveTo(vx, yy); c.lineTo(vx + 10, yy); c.stroke(); });
+  if (st && st.alt != null) { var vs = Math.max(-2000, Math.min(2000, st.vs)); c.fillStyle = '#FF2EF0'; var vy = cy - vs / 2000 * vh; c.fillRect(vx + 1, Math.min(cy, vy), 8, Math.abs(vy - cy) || 1);
+    if (Math.abs(st.vs) >= 100) { c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(ax, ty + tapeH + 46, tapeW + 6, 20); txt(c, (st.vs > 0 ? '+' : '') + Math.round(st.vs / 50) * 50 + ' FPM', ax + (tapeW + 6) / 2, ty + tapeH + 56, 12, '#fff'); } }
+  // AGL under the altitude tape
+  if (alt != null && elev != null) { c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(ax, ty + tapeH + 4, tapeW + 6, 22); txt(c, Math.max(0, Math.round((alt - elev * FT) / 10) * 10) + ' AGL', ax + (tapeW + 6) / 2, ty + tapeH + 15, 13, '#fff'); }
+  // track tape at the bottom
+  var hb = Ht - bottomH - 8 - (parseInt(getComputedStyle(document.body).getPropertyValue('padding-bottom')) || 0), hw = Math.min(Wd - 20, 420), hx0 = cx - hw / 2;
+  c.save(); c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(hx0, hb, hw, bottomH); c.beginPath(); c.rect(hx0, hb, hw, bottomH); c.clip();
+  var ppd = hw / 60, trk = st ? V.trk : 0; c.strokeStyle = '#fff'; c.lineWidth = 1.5;
+  for (var d = Math.floor(trk - 35); d <= trk + 35; d++) {
+    if (d % 5) continue; var x = cx + (d - trk) * ppd, dn = ((d % 360) + 360) % 360;
+    c.beginPath(); c.moveTo(x, hb); c.lineTo(x, hb + (dn % 10 === 0 ? 12 : 7)); c.stroke();
+    if (dn % 30 === 0) txt(c, { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[dn] || String(dn / 10), x, hb + 27, 15, '#fff');
+  }
+  c.restore();
+  c.fillStyle = '#000'; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.rect(cx - 30, hb - 26, 60, 24); c.fill(); c.stroke();
+  c.beginPath(); c.moveTo(cx - 6, hb - 2); c.lineTo(cx, hb + 6); c.lineTo(cx + 6, hb - 2); c.fill(); c.stroke();
+  txt(c, st ? ('00' + Math.round(V.trk) % 360).slice(-3) + '°' : '---', cx, hb - 14, 17, '#fff');
+  txt(c, 'TRK', cx - 48, hb - 14, 12, '#00E5FF', 'center');
+  // terrain caution
+  if (air && st.alt != null) {
+    var lvl = terrainAhead(st);
+    if (lvl) { var red = lvl === 2; c.fillStyle = red ? '#FF453A' : '#FFB000'; c.fillRect(cx - 62, ty + 8, 124, 30); txt(c, 'TERRAIN', cx, ty + 23, 19, '#000');
+      if (red && navigator.vibrate && Date.now() - (drawHud.vib || 0) > 3000) { drawHud.vib = Date.now(); navigator.vibrate([200, 100, 200]); } }
+  }
+  if (!st) { c.fillStyle = 'rgba(0,0,0,.7)'; c.fillRect(cx - 120, cy - 24, 240, 48); txt(c, 'Waiting for GPS…', cx, cy, 16, '#fff'); }
+  else if (!Object.keys(tiles).some(function (k) { return tiles[k].state === 'ready'; })) { txt(c, 'Loading terrain…', cx, cy + 60, 14, '#fff'); }
+}
+// a G5 style tape: dark strip, moving scale, boxed readout in the middle
+function tape(c, x, y, w, h, val, step, ppu, right, label, title) {
+  c.save(); c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(x, y, w, h); c.beginPath(); c.rect(x, y, w, h); c.clip();
+  var cy = y + h / 2;
+  if (val != null) {
+    var span = h / 2 / ppu, lo = Math.floor((val - span) / step) * step;
+    c.strokeStyle = '#fff'; c.lineWidth = 1.5;
+    for (var v = lo; v <= val + span; v += step / (right ? 5 : 2)) {
+      var yy = cy - (v - val) * ppu, major = Math.abs(v / step - Math.round(v / step)) < 1e-6, L = major ? 10 : 6;
+      c.beginPath(); if (right) { c.moveTo(x, yy); c.lineTo(x + L, yy); } else { c.moveTo(x + w - L, yy); c.lineTo(x + w, yy); } c.stroke();
+      var s = major ? label(Math.round(v)) : null; if (s) txt(c, s, right ? x + w / 2 + 6 : x + w / 2 - 6, yy, 14, '#fff');
+    }
+  }
+  c.restore();
+  // readout box with a pointer
+  var bh = 34; c.fillStyle = '#000'; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath();
+  if (right) { c.moveTo(x - 8, cy); c.lineTo(x, cy - 8); c.lineTo(x, cy - bh / 2); c.lineTo(x + w, cy - bh / 2); c.lineTo(x + w, cy + bh / 2); c.lineTo(x, cy + bh / 2); c.lineTo(x, cy + 8); }
+  else { c.moveTo(x + w + 8, cy); c.lineTo(x + w, cy - 8); c.lineTo(x + w, cy - bh / 2); c.lineTo(x, cy - bh / 2); c.lineTo(x, cy + bh / 2); c.lineTo(x + w, cy + bh / 2); c.lineTo(x + w, cy + 8); }
+  c.closePath(); c.fill(); c.stroke();
+  var s = val == null ? (right ? '----' : '---') : right ? String(Math.round(val / 10) * 10) : String(Math.round(val));
+  txt(c, s, x + w / 2, cy + 1, right ? 19 : 21, '#fff');
+  txt(c, title, x + w / 2, y + h + (right ? 36 : 14), 11, '#00E5FF');
+}
+// predicted path vs terrain: 2 = within 100 ft in 30 s, 1 = within 500 ft in 60 s
+function terrainAhead(st) {
+  if (nearestAptNm(st.lat, st.lon) < 2) return 0;
+  var xy = toXY(st.lat, st.lon), v = st.gs * 0.514444, lvl = 0;
+  for (var s = 0; s <= 60; s += 5) {
+    var h = (st.trk + st.rate * s / 2) * D2R, ll = fromXY(xy[0] + Math.sin(h) * v * s, xy[1] + Math.cos(h) * v * s), e = elevAt(ll[0], ll[1]);
+    if (e == null) continue;
+    var clr = st.alt + st.vs / 60 * s - e * FT;
+    if (clr < 100 && s <= 30) return 2; if (clr < 500) lvl = 1;
+  }
+  return lvl;
+}
+
+resize();
+try { initGL(); } catch (e) { msg('3D failed: ' + e.message, 8000); }
+requestAnimationFrame(frame);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+</script>
+</body>
+</html>

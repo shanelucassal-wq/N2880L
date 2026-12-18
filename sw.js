@@ -1,6 +1,7 @@
 /* N2880L moving map service worker: keeps the map page and saved chart tiles available offline */
-var SHELL = 'n2880l-shell-v31', TILES = 'n2880l-tiles-v1', AERO = 'n2880l-aero-v1';
-var SHELL_FILES = ['map.html', 'manifest.json', 'icon.png', 'us-states.json', 'us-cities.json', 'us-airports.json', 'us-runways.json',
+var SHELL = 'n2880l-shell-v32', TILES = 'n2880l-tiles-v1', AERO = 'n2880l-aero-v1';
+var TERRAIN = 'n2880l-terrain-v1';
+var SHELL_FILES = ['map.html', 'sv.html', 'manifest.json', 'icon.png', 'us-states.json', 'us-cities.json', 'us-airports.json', 'us-runways.json',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
@@ -20,13 +21,21 @@ self.addEventListener('fetch', function (e) {
     }));
     return;
   }
+  if (u.indexOf('elevation-tiles-prod/terrarium') >= 0) {             // synthetic vision terrain: saved copy first, then network (and save it)
+    e.respondWith(caches.open(TERRAIN).then(function (c) {
+      return c.match(u).then(function (hit) {
+        return hit || fetch(new Request(u, { mode: 'cors' })).then(function (r) { if (r && r.ok) c.put(u, r.clone()); return r; });
+      });
+    }));
+    return;
+  }
   if (u.indexOf('services6.arcgis.com') >= 0) {                         // FAA overlay data: fresh when online, saved copy offline
     e.respondWith(fetch(e.request).then(function (r) { if (r && r.ok) { var cp = r.clone(); caches.open(AERO).then(function (c) { c.put(u, cp); }); } return r; })
       .catch(function () { return caches.open(AERO).then(function (c) { return c.match(u); }); }));
     return;
   }
-  if (u.indexOf('cdnjs.cloudflare.com') >= 0 || /map\.html|manifest\.json|icon\.png|us-states\.json|us-roads\.json|us-cities\.json|us-airports\.json|us-runways\.json/.test(u)) {   // app shell: network first, saved copy offline
-    var net = /map\.html/.test(u) ? fetch(u, { cache: 'no-cache' }) : fetch(e.request);   // always check for a newer map
+  if (u.indexOf('cdnjs.cloudflare.com') >= 0 || /map\.html|sv\.html|manifest\.json|icon\.png|us-states\.json|us-roads\.json|us-cities\.json|us-airports\.json|us-runways\.json/.test(u)) {   // app shell: network first, saved copy offline
+    var net = /map\.html|sv\.html/.test(u) ? fetch(u, { cache: 'no-cache' }) : fetch(e.request);   // always check for a newer map
     e.respondWith(net.then(function (r) { var cp = r.clone(); caches.open(SHELL).then(function (c) { c.put(e.request, cp); }); return r; })
       .catch(function () { return caches.match(e.request, { ignoreSearch: true }); }));
   }
