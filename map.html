@@ -1453,7 +1453,7 @@ function updatePlate() {
   }
   drawVProfile(d, live || plate.demo ? a : null, alt, tdze);
   if (plate.demo) { if (!plate.demoMk) plate.demoMk = L.marker([P.lat, P.lon], { icon: planeIcon(0, '#FF9F0A', 34), zIndexOffset: 900 }).addTo(map);
-    plate.demoMk.setLatLng([P.lat, P.lon]).setIcon(planeIcon(brg([d.rw.far[0], d.rw.far[1]], [d.rw.thr[0], d.rw.thr[1]]), '#FF9F0A', 34)); }
+    plate.demoMk.setLatLng([P.lat, P.lon]).setIcon(planeIcon(brg([d.rw.thr[0], d.rw.thr[1]], [d.rw.far[0], d.rw.far[1]]), '#FF9F0A', 34)); }
   else if (plate.demoMk) { map.removeLayer(plate.demoMk); plate.demoMk = null; }
   var mk = $('pbMark');
   if (mk && d.profInfo && d.prof && a.d > -0.5 && a.d < 20) { var x = d.profInfo.b0 + d.profInfo.b1 * a.d; mk.style.display = 'block'; mk.style.left = (x / d.prof.width * 100) + '%';
@@ -1582,7 +1582,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v30') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v31') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
