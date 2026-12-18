@@ -38,6 +38,10 @@
   #panel .sec{background:#E5E7EB}
   .bar{height:8px;background:#E5E7EB;border-radius:4px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:#0B2545;width:0}
   .tlabel{font:700 11px Arial;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap}
+  .tfrlab span{font:800 11px Arial;white-space:nowrap;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000;display:inline-block;transform:translate(-50%,-50%)}
+  #tfrWarn{position:absolute;left:8px;right:8px;top:calc(96px + env(safe-area-inset-top));z-index:1400;background:#B00020;border:3px solid #FFD60A;border-radius:14px;color:#fff;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.6);display:none}
+  #tfrWarn button{flex:1;border:0;border-radius:10px;padding:12px;font-weight:800;font-size:15px;background:#fff;color:#B00020}
+  #tfrWarn.flash{animation:tfrfl 1s infinite}@keyframes tfrfl{50%{background:#FF453A}}
   .wlabel{font:700 12px Arial;color:#C000C0;text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
 </style>
 </head>
@@ -46,6 +50,8 @@
 <div id="status">Starting…</div>
 <a id="back" href="index.html?tab=plan">‹ Plan</a>
 <div id="dtoChip" onclick="cancelDto()" style="display:none;position:absolute;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:1001;background:#D4A000;color:#111;font-weight:700;font-size:13px;border-radius:18px;padding:8px 14px;box-shadow:0 2px 8px rgba(0,0,0,.5);white-space:nowrap"></div>
+<div id="tfrWarn"><div id="tfrWarnT" style="font:900 24px Arial;letter-spacing:.5px"></div><div id="tfrWarnD" style="font-size:15px;margin-top:4px;line-height:1.35"></div>
+  <div style="display:flex;gap:8px;margin-top:10px"><button onclick="tfrShowOnMap()">Show on map</button><button onclick="tfrAck()">Got it</button></div></div>
 <div id="editbar">
   <div><b style="color:#E070E0">Editing route</b> · <span id="edInfo"></span></div>
   <div style="font-size:12px;color:#97A0AF;margin-top:4px">Double tap or press and hold the map to add a point. Drag points to move them; drag a ＋ to bend a leg. Tap a point to remove it.</div>
@@ -547,7 +553,7 @@ function onFix(pos) {
   if (follow) map.panTo(now, { animate: true });
   $('vGs').textContent = Math.round(gs); $('vTrk').textContent = ('00' + Math.round(trk)).slice(-3);
   $('vAlt').textContent = me.alt == null ? '----' : Math.round(me.alt / 10) * 10;
-  updateNext(); setStatus();
+  updateNext(); setStatus(); checkTfrs();
 }
 // time to go: seconds under a minute, minutes under an hour, then h:mm
 function fmtEte(min) { if (min == null || !isFinite(min)) return '--'; if (min < 1) return Math.max(0, Math.round(min * 60)) + 's'; if (min < 60) return Math.round(min) + 'm'; return Math.floor(min / 60) + ':' + ('0' + Math.round(min % 60)).slice(-2); }
@@ -623,6 +629,7 @@ function setStatus(msg) {
   s.push(navigator.onLine ? 'Online' : 'OFFLINE: saved charts only');
   if (trafficOn) s.push(!API ? 'Traffic: set up the public link' : trafErr ? 'Traffic: ' + trafErr : trafTime ? 'Traffic ' + Math.round((Date.now() - trafTime) / 1000) + ' s old' + (trafSrc ? ' (' + trafSrc + ')' : '') : 'Traffic: waiting');
   if (!me) s.push('Waiting for GPS');
+  var tf = typeof tfrStatusText === 'function' ? tfrStatusText() : ''; if (tf) s.push(tf);
   if (msg) s.push(msg);
   $('status').textContent = s.join(' · ');
 }
@@ -706,6 +713,147 @@ function refreshWxCat(force) {
 map.on('moveend', function () { clearTimeout(wxTimer); wxTimer = setTimeout(function () { refreshWxCat(true); }, 700); });
 setInterval(function () { refreshWxCat(true); }, 600000);
 
+// ---------- TFRs: always on. Red = active now, amber dashed = starts within 24 h, gray dashed = later,
+//            red dashed = times not loaded yet (treated as active). Big warning when one is close or ahead. ----------
+map.createPane('tfrPane'); map.getPane('tfrPane').style.zIndex = 420;
+var tfrData = recall('tfrs', null), tfrLayer = L.layerGroup().addTo(map), tfrLast = 0, tfrErr = '', tfrSnooze = {}, tfrShown = null, tfrChecked = 0;
+function tfrBox(padDeg) {   // S,W,N,E around your route, your position and the map view
+  var pts = [], c = map.getCenter(); pts.push([c.lat, c.lng]);
+  if (route && route.points) route.points.forEach(function (p) { pts.push([p.lat, p.lon]); });
+  if (me) pts.push([me.lat, me.lon]);
+  var s = 90, w = 180, n = -90, e = -180;
+  pts.forEach(function (p) { s = Math.min(s, p[0]); n = Math.max(n, p[0]); w = Math.min(w, p[1]); e = Math.max(e, p[1]); });
+  return [s - padDeg, w - padDeg * 1.3, n + padDeg, e + padDeg * 1.3];
+}
+function fetchTfrs(force) {
+  if (!API || !TOKEN || !navigator.onLine) return;
+  if (!force && Date.now() - tfrLast < 600000) return;
+  tfrLast = Date.now();
+  fetch(API + '?api=tfrs&t=' + TOKEN + '&b=' + tfrBox(2).map(function (v) { return v.toFixed(1); }).join(',')).then(function (r) { return r.json(); }).then(function (d) {
+    if (!d || !d.list) { tfrErr = (d && d.error) || 'no answer'; setStatus(); return; }
+    tfrErr = ''; tfrData = d; drawTfrs(); checkTfrs(true); setStatus();
+    var bb = tfrBox(6);   // keep a copy on the phone for flying with no signal (your region only, to save space)
+    store('tfrs', { time: d.time, list: d.list.filter(function (t) { return t.polys.some(function (r) { return r.some(function (c) { return c[0] >= bb[0] && c[0] <= bb[2] && c[1] >= bb[1] && c[1] <= bb[3]; }); }); }) });
+  }).catch(function () { tfrErr = 'no connection'; setStatus(); });
+}
+function tfrWin(t, at) {   // the time window that matters: { on, s, e } ; null when it is over
+  if (!t.times) return { on: true, s: 0, e: Infinity, unknown: true };
+  var best = null;
+  t.times.forEach(function (w) { var s = w[0] || 0, e = w[1] == null ? Infinity : w[1];
+    if (at >= s && at < e) best = { on: true, s: s, e: e };
+    else if (s > at && !(best && best.on) && (!best || s < best.s)) best = { on: false, s: s, e: e }; });
+  return best;
+}
+function tfrAltTxt(a) { if (!a) return '?'; if (a.v >= 99999) return 'UNL'; if (a.ref === 'FL') return 'FL' + Math.round(a.v / 100); if (a.v === 0) return 'SFC'; return a.v.toLocaleString() + (a.ref === 'AGL' ? ' AGL' : ' MSL'); }
+function tfrWhen(ms) { if (!ms || !isFinite(ms)) return 'further notice'; var d = new Date(ms); return d.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' (' + ('0' + d.getUTCHours()).slice(-2) + ('0' + d.getUTCMinutes()).slice(-2) + 'Z)'; }
+function tfrStatusLine(t) {
+  var w = tfrWin(t, Date.now());
+  if (!w) return 'Expired';
+  if (w.unknown) return '<b style="color:#c00">Times not loaded: treat as ACTIVE</b>';
+  return w.on ? '<b style="color:#c00">ACTIVE NOW</b> until ' + tfrWhen(w.e) : '<b style="color:#b36b00">Starts ' + tfrWhen(w.s) + '</b> until ' + tfrWhen(w.e);
+}
+function tfrPopup(t) {
+  return '<div style="max-width:270px"><b style="font-size:15px">TFR ' + t.id + (t.area ? ' area ' + t.area : '') + '</b><br>' +
+    '<span style="font-size:12px">' + (t.type || '') + (t.desc ? ' · ' + t.desc : '') + '</span><br>' +
+    '<b>' + tfrAltTxt(t.lo) + ' to ' + tfrAltTxt(t.hi) + '</b><br>' + tfrStatusLine(t) +
+    (t.text ? '<div style="font:11px monospace;max-height:110px;overflow:auto;margin-top:6px;background:#F3F4F6;padding:4px;border-radius:4px">' + t.text.replace(/</g, '&lt;') + '</div>' : '') +
+    '<div style="font-size:11px;color:#555;margin-top:6px">Read the full NOTAM before flight (1800wxbrief.com). ' + (navigator.onLine ? '<a href="' + t.url + '" target="_blank">FAA details</a>' : '') + '</div></div>';
+}
+function tfrStyle(t) {
+  var w = tfrWin(t, Date.now()); if (!w) return null;
+  if (w.unknown) return { k: 'unknown', color: '#FF453A', weight: 2, dashArray: '6 6', fillColor: '#FF453A', fillOpacity: 0.08 };
+  if (w.on) return { k: 'active', color: '#FF453A', weight: 3, fillColor: '#FF453A', fillOpacity: 0.2 };
+  if (w.s - Date.now() < 86400000) return { k: 'soon', color: '#FF9F0A', weight: 2, dashArray: '9 6', fillColor: '#FF9F0A', fillOpacity: 0.1 };
+  return { k: 'later', color: '#B0B8C4', weight: 1.5, dashArray: '4 6', fillColor: '#B0B8C4', fillOpacity: 0.05 };
+}
+function drawTfrs() {
+  tfrLayer.clearLayers(); if (!tfrData || !tfrData.list) return;
+  var z = map.getZoom(), vb = map.getBounds().pad(0.5);
+  tfrData.list.forEach(function (t) {
+    var st = tfrStyle(t); if (!st) return;
+    t.polys.forEach(function (ring) {
+      var pg = L.polygon(ring, Object.assign({ pane: 'tfrPane' }, st)).bindPopup(function () { return tfrPopup(t); }, { maxWidth: 290 }).addTo(tfrLayer);
+      if (z >= 8 && st.k !== 'later' && vb.intersects(pg.getBounds())) {
+        L.marker(pg.getBounds().getCenter(), { pane: 'tfrPane', interactive: false, icon: L.divIcon({ className: 'tfrlab', iconSize: null,
+          html: '<span style="color:' + st.color + '">TFR ' + tfrAltTxt(t.lo) + ' to ' + tfrAltTxt(t.hi) + '</span>' }) }).addTo(tfrLayer);
+      }
+    });
+  });
+}
+map.on('zoomend', drawTfrs);
+
+/* warning: inside an active TFR, or about to enter one in the next 10 minutes, or within 3 nm of one */
+function tfrXY(lat0, lon0) { var k = Math.cos(lat0 * Math.PI / 180); return function (p) { return [(p[1] - lon0) * 60 * k, (p[0] - lat0) * 60]; }; }
+function tfrInside(pt, ring) { var c = false; for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) { var a = ring[i], b = ring[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+function tfrEdgeNm(pt, ring) { var m = Infinity; for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) { var a = ring[j], b = ring[i], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, u = L2 ? Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / L2)) : 0, x = a[0] + u * dx - pt[0], y = a[1] + u * dy - pt[1]; m = Math.min(m, Math.sqrt(x * x + y * y)); } return m; }
+function tfrMsl(a, low) {   // a limit as feet MSL; AGL limits use the ground under you (conservative when unknown)
+  if (!a) return low ? -1000 : 99999;
+  if (a.ref !== 'AGL') return a.v;
+  var g = terrainHere != null ? terrainHere : (low ? 0 : 3000);
+  return a.v + g;
+}
+function tfrAltHit(t) { if (!me || me.alt == null) return true; return me.alt >= tfrMsl(t.lo, true) - 300 && me.alt <= tfrMsl(t.hi, false) + 300; }
+function checkTfrs(force) {
+  if (!me || !tfrData || !tfrData.list) return;
+  if (!force && Date.now() - tfrChecked < 2500) return; tfrChecked = Date.now();
+  var xy = tfrXY(me.lat, me.lon), here = [0, 0], airborne = me.gs >= 35, now = Date.now();
+  var look = Math.max(3, me.gs * 10 / 60), k = Math.PI / 180, dx = Math.sin(me.trk * k), dy = Math.cos(me.trk * k), best = null;
+  tfrData.list.forEach(function (t) {
+    var w = tfrWin(t, now); if (!w) return;
+    var startsIn = w.on ? 0 : (w.s - now) / 60000; if (startsIn > 60) return;   // only active ones, or ones starting within the hour
+    if (!tfrAltHit(t)) return;
+    t.polys.forEach(function (ring) {
+      var R = ring.map(xy);
+      var lvl = null, dist = null, mins = null;
+      if (tfrInside(here, R)) { lvl = 3; dist = 0; }
+      else {
+        var edge = tfrEdgeNm(here, R); if (edge > look + 2) return;
+        if (airborne) for (var s = 0.25; s <= look; s += 0.25) { if (tfrInside([dx * s, dy * s], R)) { lvl = 2; dist = s; mins = s / me.gs * 60; break; } }
+        if (!lvl && edge <= 3) { lvl = 1; dist = edge; }
+      }
+      if (!lvl) return;
+      if (!w.on && (mins == null ? 0 : mins) + 15 < startsIn) return;   // it will not be active by the time you get there
+      var key = t.id + t.area + lvl;
+      if (!best || lvl > best.lvl || (lvl === best.lvl && dist < best.dist)) best = { lvl: lvl, dist: dist, mins: mins, t: t, w: w, key: key, ring: ring };
+    });
+  });
+  showTfrWarn(best);
+}
+function showTfrWarn(b) {
+  var box = $('tfrWarn');
+  if (!b || (tfrSnooze[b.key] && Date.now() < tfrSnooze[b.key])) { box.style.display = 'none'; tfrShown = null; return; }
+  var t = b.t, alt = tfrAltTxt(t.lo) + ' to ' + tfrAltTxt(t.hi);
+  var title = b.lvl === 3 ? 'INSIDE TFR' : b.lvl === 2 ? 'TFR AHEAD ' + b.dist.toFixed(1) + ' NM' : 'TFR ' + b.dist.toFixed(1) + ' NM AWAY';
+  var when = b.w.unknown ? 'Times unknown: treat as active' : b.w.on ? 'ACTIVE until ' + tfrWhen(b.w.e) : 'Becomes active ' + tfrWhen(b.w.s);
+  $('tfrWarnT').textContent = '⚠ ' + title;
+  $('tfrWarnD').innerHTML = '<b>' + t.id + (t.area ? ' area ' + t.area : '') + '</b> · ' + (t.type || 'TFR') + ' · ' + alt + '<br>' + when +
+    (b.mins != null ? '<br>Entering in about <b>' + fmtEte(b.mins) + '</b> on this track' : '');
+  box.className = b.lvl === 3 ? 'flash' : '';
+  box.style.display = 'block';
+  if (!tfrShown || tfrShown.key !== b.key) { tfrBeep(b.lvl); try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {} }
+  tfrShown = b;
+}
+function tfrAck() { if (!tfrShown) return; tfrSnooze[tfrShown.key] = Date.now() + (tfrShown.lvl === 3 ? 120000 : 600000); $('tfrWarn').style.display = 'none'; }
+function tfrShowOnMap() { if (!tfrShown) return; if (follow) toggleFollow(); map.fitBounds(L.polygon(tfrShown.ring).getBounds().extend([me.lat, me.lon]), { padding: [40, 40] }); }
+var audioCtx = null;
+function unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume && audioCtx.resume(); } catch (e) {} }
+document.addEventListener('touchstart', unlockAudio, { once: true }); document.addEventListener('click', unlockAudio, { once: true });
+function tfrBeep(lvl) {
+  if (!audioCtx) return;
+  try { for (var i = 0; i < (lvl === 3 ? 3 : 2); i++) { var o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + i * 0.35;
+    o.frequency.value = lvl === 3 ? 1100 : 880; g.gain.setValueAtTime(0.35, t0); g.gain.setValueAtTime(0, t0 + 0.22); o.connect(g); g.connect(audioCtx.destination); o.start(t0); o.stop(t0 + 0.25); } } catch (e) {}
+}
+function tfrStatusText() {
+  if (!tfrData || !tfrData.time) return tfrErr ? 'TFRs: ' + tfrErr : 'TFRs: loading';
+  var m = (Date.now() - tfrData.time) / 60000, age = m < 90 ? Math.round(m) + ' min' : Math.round(m / 60) + ' h';
+  if (!navigator.onLine) return 'TFRs saved ' + age + ' ago';
+  if (tfrErr) return 'TFRs: ' + tfrErr + ' (showing ' + age + ' old)';
+  return m > 120 ? 'TFRs ' + age + ' old' : '';
+}
+drawTfrs(); fetchTfrs(true);
+setInterval(function () { fetchTfrs(false); drawTfrs(); checkTfrs(true); }, 60000);
+window.addEventListener('online', function () { fetchTfrs(true); });
+
 // ---------- hide or show the extra buttons (Direct to, Emergency and Plan always stay) ----------
 var btnsHidden = recall('btnsHidden', false);
 function applyBtns() { $('optBtns').style.display = btnsHidden ? 'none' : 'flex'; $('bHide').textContent = btnsHidden ? 'More ▾' : 'Hide ▴'; }
@@ -744,7 +892,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v20') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v21') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
@@ -786,6 +934,9 @@ function checkLink() {
       o.innerHTML = 'Using deployment ID ending in <b>…' + dep.slice(-8) + '</b><br>' + res + '<br>' + res2 +
         (d.error === 'unknown request' || m2.error === 'unknown request' ? '<br>This deployment is running older code. In Apps Script: Deploy > Manage deployments, find the deployment whose ID ends in …' + dep.slice(-8) + ', pencil, Version: New version, Deploy.' : '') +
         (d.error === 'not authorized' ? '<br>The key does not match: open the map from the app (Map tab > Open moving map) once.' : '');
+      return fetch(API + '?api=tfrs&t=' + TOKEN + '&b=37,-83,40,-79').then(function (r) { return r.json(); }).then(function (t) {
+        o.innerHTML += '<br>' + (t.list ? '<b style="color:#1a7f37">TFRs OK</b> (' + t.count + ' in the US, ' + t.detailed + ' near WV with times)' : '<b style="color:#c00">TFRs: ' + (t.error || 'no answer') + '</b>');
+      }).catch(function () { o.innerHTML += '<br><b style="color:#c00">TFRs: no answer</b>'; });
     });
   }).catch(function (e) { o.innerHTML = 'Using deployment ID ending in <b>…' + dep.slice(-8) + '</b><br><b style="color:#c00">Could not reach it: ' + e.message + '</b>'; });
 }
