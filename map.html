@@ -906,7 +906,7 @@ function chList(id) {   // the airport's chart list: fresh when online, saved co
 }
 function b64ToBytes(b) { var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 function chDownload(k, c, f) {   // through your script (retried once), then straight from the FAA as a backup
-  var q = 'api=chart&k=' + k + '&c=' + c + '&f=' + encodeURIComponent(f) + '&part=';
+  var q = 'api=chart&ck=' + k + '&cy=' + c + '&cn=' + encodeURIComponent(f.replace(/\.pdf$/i, '')) + '&cx=' + f.slice(-3) + '&cp=';   // no .PDF in the link (Google blocks it)
   var part = function (i) { return chApi(q + i).then(function (d) { if (d.error || d.data == null) throw new Error('script: ' + (d.error || 'no file')); return d; }); };
   var viaScript = function () { return part(0).then(function (first) {   // the file comes in pieces; fetch the rest 3 at a time
     var got = [first.data], idx = [], i; for (i = 1; i < first.parts; i++) idx.push(i);
@@ -1109,7 +1109,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v24') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v25') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
