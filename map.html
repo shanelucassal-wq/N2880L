@@ -42,6 +42,21 @@
   #tfrWarn{position:absolute;left:8px;right:8px;top:calc(96px + env(safe-area-inset-top));z-index:1400;background:#B00020;border:3px solid #FFD60A;border-radius:14px;color:#fff;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.6);display:none}
   #tfrWarn button{flex:1;border:0;border-radius:10px;padding:12px;font-weight:800;font-size:15px;background:#fff;color:#B00020}
   #tfrWarn.flash{animation:tfrfl 1s infinite}@keyframes tfrfl{50%{background:#FF453A}}
+  #cbox{position:absolute;inset:0;z-index:1450;background:rgba(14,17,22,.98);color:#E9ECF1;display:none;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 12px 90px}
+  #cbox .top{display:flex;justify-content:space-between;align-items:center;gap:8px}#cbTitle{font-size:18px;font-weight:800}
+  .cbgrp{margin:14px 0 4px;font-size:12px;letter-spacing:1px;color:#97A0AF;text-transform:uppercase}
+  .cbrow{background:#1A1F28;border:1px solid #2B3240;border-radius:10px;padding:13px 12px;margin:5px 0;font-size:15px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer}
+  .cbsaved{font-size:11px;font-weight:800;background:#1a7f37;color:#fff;border-radius:8px;padding:2px 7px;white-space:nowrap}
+  .cbnote{font-size:12px;color:#97A0AF;margin-top:8px}
+  .cbsave,.vbtn{border:1px solid #3A4352;border-radius:10px;padding:10px 12px;font-weight:700;font-size:13px;background:#1E2430;color:#E9ECF1}
+  .cbsave{display:block;width:100%;margin-top:14px;background:#2F8CFF;border-color:#5AA5FF;color:#fff}.vbtn.on{background:#2F8CFF;border-color:#5AA5FF}
+  #viewer{position:absolute;inset:0;z-index:1460;background:#000;display:none}
+  #vTop{position:absolute;left:0;right:0;top:0;z-index:2;display:flex;gap:6px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 8px 8px;background:rgba(14,17,22,.95)}
+  #vTitle{flex:1;color:#fff;font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #vMap{position:absolute;left:0;right:0;bottom:0;top:calc(56px + env(safe-area-inset-top));background:#333}
+  #vMsg{position:absolute;left:20px;right:20px;top:40%;z-index:3;color:#fff;text-align:center;font-size:15px}
+  #vWarn{position:absolute;left:8px;right:8px;top:calc(62px + env(safe-area-inset-top));z-index:3;background:#B00020;color:#fff;font-weight:700;font-size:13px;border-radius:10px;padding:8px 10px;display:none}
+  img.night{filter:invert(1) hue-rotate(180deg)}
   .wlabel{font:700 12px Arial;color:#C000C0;text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
 </style>
 </head>
@@ -50,6 +65,12 @@
 <div id="status">Starting…</div>
 <a id="back" href="index.html?tab=plan">‹ Plan</a>
 <div id="dtoChip" onclick="cancelDto()" style="display:none;position:absolute;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:1001;background:#D4A000;color:#111;font-weight:700;font-size:13px;border-radius:18px;padding:8px 14px;box-shadow:0 2px 8px rgba(0,0,0,.5);white-space:nowrap"></div>
+<div id="cbox"><div class="top"><span id="cbTitle">Charts</span><button class="vbtn" onclick="closeCharts()">Close</button></div>
+  <div id="cbInfo" class="cbnote"></div><div id="cbList"></div></div>
+<div id="viewer"><div id="vTop"><button class="vbtn" onclick="closeViewer()">‹ List</button><span id="vTitle"></span>
+  <button id="vPrev" class="vbtn" onclick="chartStep(-1)">◀</button><span id="vPg" style="color:#fff;font-size:12px"></span><button id="vNext" class="vbtn" onclick="chartStep(1)">▶</button>
+  <button id="vNightB" class="vbtn" onclick="toggleNight()">Night</button></div>
+  <div id="vMap"></div><div id="vWarn"></div><div id="vMsg"></div></div>
 <div id="tfrWarn"><div id="tfrWarnT" style="font:900 24px Arial;letter-spacing:.5px"></div><div id="tfrWarnD" style="font-size:15px;margin-top:4px;line-height:1.35"></div>
   <div style="display:flex;gap:8px;margin-top:10px"><button onclick="tfrShowOnMap()">Show on map</button><button onclick="tfrAck()">Got it</button></div></div>
 <div id="editbar">
@@ -63,6 +84,7 @@
   <button style="background:rgba(255,69,58,.85);border-color:#FF453A;color:#fff" onclick="showEm()">EMERG</button>
   <button id="bHide" onclick="toggleBtns()">Hide ▴</button>
   <div id="optBtns" style="display:flex;flex-direction:column;gap:8px">
+    <button onclick="openCharts()">Charts</button>
     <button id="bEdit" onclick="toggleEdit()">Edit route</button>
     <button id="bFollow" class="on" onclick="toggleFollow()">Follow</button>
     <button id="bTraffic" class="on" onclick="toggleTraffic()">Traffic</button>
@@ -82,12 +104,14 @@
 </div>
 <div id="panel">
   <h3>Offline charts</h3>
-  <div id="pInfo">Saves sectional charts, the aeronautical overlay and the street map on this phone so they work with no signal. (Satellite needs internet.)</div>
+  <div id="pInfo">Saves sectional charts, the aeronautical overlay, the street map and the airport charts (diagrams, approaches, departures, arrivals, Chart Supplement) for every airport on your route, so they work with no signal. (Satellite needs internet.)</div>
   <div class="bar"><i id="pBar"></i></div>
   <div id="pMsg" style="font-size:12px;color:#555"></div>
+  <div id="cMsg" style="font-size:12px;color:#555"></div>
   <button onclick="saveRoute()">Save charts for my route</button>
   <button onclick="saveAround()">Save 60 nm around me</button>
   <button class="sec" onclick="clearTiles()">Delete saved charts</button>
+  <button class="sec" onclick="clearCharts()">Delete saved airport charts</button>
   <button class="sec" onclick="checkLink()">Check connection</button>
   <div id="linkOut" style="font-size:12px;color:#333;margin-top:8px;word-break:break-all"></div>
   <button class="sec" onclick="hidePanel()">Close</button>
@@ -344,6 +368,7 @@ function pointPopup(id, lat, lon, type, detail) {
     b('→ Direct to ' + id, "directTo('" + id + "'," + lat + ',' + lon + ",'" + type + "')", '#D4A000') +
     b('+ Add to route', "addAeroPoint('" + id + "'," + lat + ',' + lon + ",'" + type + "')", '#C000C0') +
     (type === 'AIRPORT' ? b('⚑ Make this my destination', "setDestination('" + id + "'," + lat + ',' + lon + ")", '#FF9F0A') : '') +
+    (type === 'AIRPORT' ? b('📄 Charts and Chart Supplement', "openCharts('" + id + "')", '#2F8CFF') : '') +
     (type === 'AIRPORT' ? '<div id="fq_' + id.replace(/[^A-Z0-9]/gi, '') + '" style="margin-top:8px;font-size:12px;color:#555">Loading frequencies…</div>' : '') + '</div>';
 }
 function bindPoint(marker, id, lat, lon, type, detail) {
@@ -854,6 +879,186 @@ drawTfrs(); fetchTfrs(true);
 setInterval(function () { fetchTfrs(false); drawTfrs(); checkTfrs(true); }, 60000);
 window.addEventListener('online', function () { fetchTfrs(true); });
 
+// ---------- airport charts: FAA airport diagram, approaches, departures, arrivals, minimums and Chart Supplement.
+//            Viewed online through your script, and saved on the phone for offline use. ----------
+var CHART_CACHE = 'n2880l-charts-v1';
+var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+var CH_GROUPS = [['APD', 'Airport diagram'], ['IAP', 'Approaches'], ['DP', 'Departures'], ['STAR', 'Arrivals'], ['CS', 'Chart Supplement'], ['MIN', 'Minimums'], ['OTHER', 'Other']];
+function tppCycleNow(t) {   // same 28 day cycle math as the script: { id: '2612', eff, end }
+  var D = 86400000, a = Date.UTC(2026, 0, 22, 9, 1); t = t || Date.now();
+  var n = Math.floor((t - a) / (28 * D)), eff = a + n * 28 * D, yr = new Date(eff).getUTCFullYear(), k = 0;
+  while (new Date(eff - (k + 1) * 28 * D).getUTCFullYear() === yr) k++;
+  return { id: ('0' + yr % 100).slice(-2) + ('0' + (k + 1)).slice(-2), eff: eff, end: eff + 28 * D };
+}
+function csEdNow(t) { var D = 86400000, a = Date.UTC(2026, 0, 22, 9, 1), M = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']; t = t || Date.now();
+  var eff = a + Math.floor((t - a) / (56 * D)) * 56 * D, d = new Date(eff); return { id: ('0' + d.getUTCDate()).slice(-2) + M[d.getUTCMonth()] + d.getUTCFullYear(), eff: eff, end: eff + 56 * D }; }
+function chGroup(code) { code = String(code || '').toUpperCase(); if (code === 'APD') return 'APD'; if (code === 'IAP') return 'IAP'; if (code === 'DP' || code === 'ODP') return 'DP'; if (code === 'STAR') return 'STAR'; if (code === 'MIN') return 'MIN'; return 'OTHER'; }
+function chKey(k, c, f) { return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'savedchart/' + k + '/' + c + '/' + f; }
+function chApi(q) { return fetch(API + '?t=' + TOKEN + '&' + q).then(function (r) { return r.json(); }); }
+function chList(id) {   // the airport's chart list: fresh when online, saved copy otherwise
+  id = String(id).toUpperCase();
+  var saved = recall('cl_' + id, null);
+  if (!API || !TOKEN || !navigator.onLine) return Promise.resolve(saved || { id: id, charts: [], cs: [], offline: true });
+  return chApi('api=charts&id=' + encodeURIComponent(id)).then(function (d) {
+    if (d.error) { if (saved) return saved; throw new Error(d.error); }
+    store('cl_' + id, d); return d;
+  }).catch(function (e) { if (saved) return saved; throw e; });
+}
+function b64ToBytes(b) { var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+function chPdf(k, c, f, saveOnly) {   // bytes of one chart: saved copy first, then download (and save it)
+  var key = chKey(k, c, f);
+  return caches.open(CHART_CACHE).then(function (cache) {
+    return cache.match(key).then(function (hit) {
+      if (hit) return saveOnly ? true : hit.arrayBuffer();
+      if (!API || !TOKEN || !navigator.onLine) throw new Error('Not saved on this phone, and no internet');
+      return chApi('api=chart&k=' + k + '&c=' + c + '&f=' + encodeURIComponent(f)).then(function (d) {
+        if (d.error || !d.b64) throw new Error(d.error || 'no file');
+        var bytes = b64ToBytes(d.b64);
+        return cache.put(key, new Response(new Blob([bytes], { type: 'application/pdf' }))).then(function () { return saveOnly ? true : bytes.buffer; });
+      });
+    });
+  });
+}
+var savedKeys = {};
+function refreshSavedKeys() { return caches.open(CHART_CACHE).then(function (c) { return c.keys(); }).then(function (ks) { savedKeys = {}; ks.forEach(function (r) { savedKeys[r.url] = 1; }); }).catch(function () {}); }
+
+/* the chart list panel */
+var chCur = null;
+function openCharts(id) {
+  if (!id) return chooseChartAirport();
+  map.closePopup(); $('cbox').style.display = 'block'; $('cbTitle').textContent = String(id).toUpperCase();
+  $('cbList').innerHTML = '<div class="cbnote">Loading chart list…</div>'; $('cbInfo').textContent = '';
+  Promise.all([chList(id), refreshSavedKeys()]).then(function (r) { chCur = r[0]; drawChartList(); })
+    .catch(function (e) { $('cbList').innerHTML = '<div class="cbnote">Could not load charts: ' + e.message + '</div>'; });
+}
+function closeCharts() { $('cbox').style.display = 'none'; }
+function drawChartList() {
+  var d = chCur, now = tppCycleNow(), html = '';
+  $('cbTitle').textContent = (d.icao || d.id) + (d.name ? ' · ' + d.name : '');
+  var stale = d.cycle && d.cycle !== now.id;
+  $('cbInfo').innerHTML = d.cycle ? 'FAA cycle ' + d.cycle + (stale ? ' <b style="color:#FF453A">OUT OF DATE: connect to update</b>' : ' · current until ' + new Date(now.end).toLocaleDateString([], { month: 'short', day: 'numeric' })) + (d.offline ? ' · saved copy' : '') : (d.offline ? 'No saved charts for this airport. Connect to the internet to load them.' : '');
+  var groups = {}; (d.charts || []).forEach(function (c) { var g = chGroup(c.c); (groups[g] = groups[g] || []).push(c); });
+  if (d.cs && d.cs.length) groups.CS = d.cs.map(function (f, i) { return { c: 'CS', n: 'Chart Supplement' + (d.cs.length > 1 ? ' page ' + (i + 1) : ''), f: f, cs: true }; });
+  CH_GROUPS.forEach(function (g) {
+    var list = groups[g[0]]; if (!list || !list.length) return;
+    html += '<div class="cbgrp">' + g[1] + '</div>';
+    list.forEach(function (c) {
+      var k = c.cs ? 'cs' : 'tpp', cyc = c.cs ? d.csEd : d.cycle, saved = savedKeys[chKey(k, cyc, c.f)];
+      html += '<div class="cbrow" onclick="viewChart(\'' + k + '\',\'' + cyc + '\',\'' + c.f + '\',' + JSON.stringify(c.n).replace(/"/g, '&quot;') + ')">' + c.n +
+        (saved ? '<span class="cbsaved">saved</span>' : '') + '</div>';
+    });
+  });
+  if (!html) html = '<div class="cbnote">' + (d.offline ? 'Nothing saved for this airport.' : 'The FAA publishes no charts for this airport. Its Chart Supplement entry is shown when found.') + '</div>';
+  $('cbList').innerHTML = html + '<button class="cbsave" onclick="saveAirportCharts(\'' + d.id + '\')">Save all ' + (d.icao || d.id) + ' charts on this phone</button><div id="cbSaveMsg" class="cbnote"></div>' +
+    '<div class="cbnote">Charts are FAA d-TPP and Chart Supplement files. Check NOTAMs; the published chart governs.</div>';
+}
+function chooseChartAirport() {
+  var ids = [];
+  (route && route.points || []).forEach(function (p) { if (p.type !== 'LATLON' && !/^[A-Z]{5}$/.test(p.id) && ids.indexOf(p.id) < 0) ids.push(p.id); });
+  var go = function (near) {
+    var h = ids.map(function (i) { return '<div class="cbrow" onclick="openCharts(\'' + i + '\')">' + i + '<span class="cbsaved" style="background:#3A4352">route</span></div>'; }).join('');
+    near.forEach(function (a) { if (ids.indexOf(a.id) < 0) h += '<div class="cbrow" onclick="openCharts(\'' + a.id + '\')">' + a.id + ' · ' + a.name + '<span class="cbsaved" style="background:#3A4352">' + a.d.toFixed(0) + ' nm</span></div>'; });
+    $('cbox').style.display = 'block'; $('cbTitle').textContent = 'Airport charts'; $('cbInfo').textContent = 'Pick an airport, or tap any airport on the map and choose Charts.';
+    $('cbList').innerHTML = '<div style="display:flex;gap:8px;margin:6px 0 10px"><input id="cbId" placeholder="Airport ID (KCRW)" style="flex:1;padding:10px;border-radius:10px;border:1px solid #3A4352;background:#0E1116;color:#fff;font-size:16px;text-transform:uppercase"><button class="cbsave" style="margin:0;width:auto" onclick="openCharts($(\'cbId\').value.trim())">Open</button></div>' + h;
+  };
+  if (me) loadUsApts(function () { go(usApts ? nearestApts(5) : []); }); else go([]);
+}
+
+/* the chart viewer: PDF drawn with pdf.js, then shown on a zoomable sheet; night mode inverts the colors */
+var vmap = null, vImg = null, vDoc = null, vPage = 1, vInfo = null, vNight = recall('chartNight', false);
+function loadScript(src) { return new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { bad(new Error('Could not load the chart reader (' + src.split('/').pop() + ')')); }; document.head.appendChild(s); }); }
+function pdfReady() {
+  if (window.pdfjsLib && window.pdfjsWorker) return Promise.resolve(window.pdfjsLib);
+  return loadScript(PDFJS).then(function () { return loadScript(PDFJS_WORKER); }).then(function () {   // worker code on the page itself, so it also works offline
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; return window.pdfjsLib; });
+}
+function viewChart(k, c, f, title) {
+  vInfo = { k: k, c: c, f: f, title: title }; vPage = 1;
+  $('viewer').style.display = 'block'; $('vTitle').textContent = title; $('vMsg').textContent = 'Opening…'; $('vMsg').style.display = 'block';
+  var cur = k === 'cs' ? csEdNow().id : tppCycleNow().id;
+  $('vWarn').style.display = c !== cur ? 'block' : 'none';
+  $('vWarn').textContent = 'OUT OF DATE: this chart is from ' + (k === 'cs' ? 'the ' + c + ' edition' : 'cycle ' + c) + '. Connect to the internet and open it again for the current one.';
+  if (!vmap) { vmap = L.map('vMap', { crs: L.CRS.Simple, minZoom: -5, maxZoom: 3, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, zoomControl: false }); }
+  setTimeout(function () { vmap.invalidateSize(); }, 50);
+  Promise.all([pdfReady(), chPdf(k, c, f)]).then(function (r) { return r[0].getDocument({ data: new Uint8Array(r[1]) }).promise; })
+    .then(function (doc) { vDoc = doc; return renderPage(1); })
+    .catch(function (e) { $('vMsg').textContent = e.message; });
+}
+function renderPage(n) {
+  if (!vDoc) return; n = Math.max(1, Math.min(vDoc.numPages, n)); vPage = n;
+  $('vPg').textContent = vDoc.numPages > 1 ? n + ' / ' + vDoc.numPages : '';
+  $('vPrev').style.display = $('vNext').style.display = (vDoc.numPages > 1 || (vInfo && vInfo.k === 'cs')) ? 'inline-block' : 'none';
+  return vDoc.getPage(n).then(function (pg) {
+    var base = pg.getViewport({ scale: 1 }), scale = Math.min(4, 2400 / Math.max(base.width, base.height)), vp = pg.getViewport({ scale: scale });
+    var cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    var ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+      var b = [[0, 0], [cv.height, cv.width]];
+      if (vImg) vmap.removeLayer(vImg);
+      vImg = L.imageOverlay(cv.toDataURL('image/jpeg', 0.9), b, { className: vNight ? 'night' : '' }).addTo(vmap);
+      vmap.setMaxBounds(L.latLngBounds(b).pad(0.5)); vmap.fitBounds(b); $('vMsg').style.display = 'none';
+      refreshSavedKeys();
+    });
+  });
+}
+function chartStep(d) {
+  if (vDoc && vDoc.numPages > 1 && vPage + d >= 1 && vPage + d <= vDoc.numPages) return renderPage(vPage + d);
+  if (vInfo && vInfo.k === 'cs') {   // Chart Supplement entries can run onto the next page file
+    var m = vInfo.f.match(/^([a-z]+_)(\d+)(_.*)$/i); if (!m) return;
+    var n = +m[2] + d; if (n < 1) return;
+    viewChart('cs', vInfo.c, m[1] + n + m[3], 'Chart Supplement page ' + n);
+  }
+}
+function toggleNight() { vNight = !vNight; store('chartNight', vNight); if (vImg) { var el = vImg.getElement(); if (el) el.classList.toggle('night', vNight); } $('vNightB').classList.toggle('on', vNight); }
+function closeViewer() { $('viewer').style.display = 'none'; if (chCur && $('cbox').style.display === 'block') refreshSavedKeys().then(drawChartList); }
+
+/* saving charts for offline use */
+var chSaving = false;
+function chartFilesOf(d) {
+  var out = (d.charts || []).map(function (c) { return ['tpp', d.cycle, c.f]; });
+  (d.cs || []).forEach(function (f) { out.push(['cs', d.csEd, f]); });
+  return out;
+}
+function saveChartFiles(files, msgEl, label, done) {
+  var i = 0, ok = 0, bad = 0, n = files.length, run = 0;
+  if (!n) { msgEl.textContent = label + ': no charts to save.'; if (done) done(); return; }
+  function next() {
+    if (i >= n) { if (run === 0) { msgEl.textContent = label + ': ' + ok + ' of ' + n + ' charts saved' + (bad ? ' (' + bad + ' could not be downloaded)' : '') + '.'; refreshSavedKeys(); if (done) done(); } return; }
+    var f = files[i++]; run++;
+    chPdf(f[0], f[1], f[2], true).then(function () { ok++; }).catch(function () { bad++; }).then(function () {
+      run--; msgEl.textContent = label + ': ' + (ok + bad) + ' of ' + n + ' charts…'; next(); });
+  }
+  for (var k = 0; k < 3; k++) next();
+}
+function saveAirportCharts(id) {
+  if (!navigator.onLine) { $('cbSaveMsg').textContent = 'Needs internet.'; return; }
+  chList(id).then(function (d) { saveChartFiles(chartFilesOf(d), $('cbSaveMsg'), d.icao || d.id, function () { if (chCur && chCur.id === d.id) drawChartList(); }); });
+}
+function routeAirports() {
+  var ids = []; (route && route.points || []).forEach(function (p) {
+    if (p.type === 'LATLON' || p.user || /^[A-Z]{5}$/.test(p.id) || (p.type && p.type !== 'AIRPORT')) return;
+    if (ids.indexOf(p.id) < 0) ids.push(p.id); });
+  return ids;
+}
+function saveRouteCharts() {
+  var el = $('cMsg'), ids = routeAirports();
+  if (chSaving) return; if (!ids.length) { el.textContent = 'Airport charts: no airports on your route.'; return; }
+  if (!API || !TOKEN || !navigator.onLine) { el.textContent = 'Airport charts: needs internet.'; return; }
+  chSaving = true; el.textContent = 'Airport charts: getting the lists for ' + ids.join(', ') + '…';
+  Promise.all(ids.map(function (id) { return chList(id).catch(function () { return null; }); })).then(function (lists) {
+    var files = [];
+    lists.forEach(function (d) { if (d) files = files.concat(chartFilesOf(d)); });
+    saveChartFiles(files, el, 'Airport charts for ' + ids.join(', '), function () { chSaving = false; cleanOldCharts(); });
+  });
+}
+function cleanOldCharts() {   // drop saved charts from cycles that have ended
+  var t = tppCycleNow().id, n2 = tppCycleNow(Date.now() + 28 * 86400000).id, e = csEdNow().id, e2 = csEdNow(Date.now() + 56 * 86400000).id;
+  caches.open(CHART_CACHE).then(function (c) { return c.keys().then(function (ks) { ks.forEach(function (r) {
+    var m = r.url.match(/savedchart\/(tpp|cs)\/([^\/]+)\//); if (!m) return;
+    if (m[1] === 'tpp' ? (m[2] !== t && m[2] !== n2) : (m[2] !== e && m[2] !== e2)) c.delete(r); }); }); }).catch(function () {});
+}
+function clearCharts() { caches.delete(CHART_CACHE).then(function () { savedKeys = {}; $('cMsg').textContent = 'Saved airport charts deleted.'; estimate(); }); }
+
 // ---------- hide or show the extra buttons (Direct to, Emergency and Plan always stay) ----------
 var btnsHidden = recall('btnsHidden', false);
 function applyBtns() { $('optBtns').style.display = btnsHidden ? 'none' : 'flex'; $('bHide').textContent = btnsHidden ? 'More ▾' : 'Hide ▴'; }
@@ -892,7 +1097,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v21') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v22') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
@@ -917,7 +1122,7 @@ function saveRouteFreqs() {   // airport frequencies along the route, for offlin
   route.points.forEach(function (p) { if (p.type === 'LATLON' || /^[A-Z]{5}$/.test(p.id)) return;
     fetch(API + '?api=freqs&t=' + TOKEN + '&id=' + encodeURIComponent(p.id)).then(function (r) { return r.json(); }).then(function (d) { if (d && d.list) store('fq_' + p.id, d.list); }).catch(function () {}); });
 }
-function saveRoute() { saveRouteFreqs(); var pts = routeSamples(); if (!pts.length) { $('pMsg').textContent = 'No route yet: plan a flight in the app first.'; return; } saveTiles(tilesAround(pts, 15, 8, 12).concat(aeroUrlsAround(pts, 15)), 'Route corridor'); }
+function saveRoute() { saveRouteFreqs(); var pts = routeSamples(); if (!pts.length) { $('pMsg').textContent = 'No route yet: plan a flight in the app first.'; return; } saveTiles(tilesAround(pts, 15, 8, 12).concat(aeroUrlsAround(pts, 15)), 'Route corridor'); saveRouteCharts(); }
 function saveAround() { if (!me) { $('pMsg').textContent = 'Waiting for GPS.'; return; } saveTiles(tilesAround([[me.lat, me.lon]], 60, 8, 11).concat(aeroUrlsAround([[me.lat, me.lon]], 60)), 'Area around you'); }
 function clearTiles() { caches.delete(TILE_CACHE).then(function () { estimate('Saved charts deleted. '); }); }
 function estimate(prefix) { if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(function (e) { $('pMsg').textContent = (prefix || '') + 'Using about ' + Math.round(e.usage / 1048576) + ' MB on this phone.'; }); }

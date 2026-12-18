@@ -1,8 +1,10 @@
 /* N2880L moving map service worker: keeps the map page and saved chart tiles available offline */
-var SHELL = 'n2880l-shell-v21', TILES = 'n2880l-tiles-v1', AERO = 'n2880l-aero-v1';
+var SHELL = 'n2880l-shell-v22', TILES = 'n2880l-tiles-v1', AERO = 'n2880l-aero-v1';
 var SHELL_FILES = ['map.html', 'manifest.json', 'icon.png', 'us-states.json', 'us-cities.json', 'us-airports.json', 'us-runways.json',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
-  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(SHELL).then(function (c) { return Promise.all(SHELL_FILES.map(function (u) { return c.add(new Request(u, { mode: u.indexOf('http') === 0 ? 'no-cors' : 'same-origin' })).catch(function () {}); })); }));
   self.skipWaiting();
