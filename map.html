@@ -905,16 +905,24 @@ function chList(id) {   // the airport's chart list: fresh when online, saved co
   }).catch(function (e) { if (saved) return saved; throw e; });
 }
 function b64ToBytes(b) { var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+function chDownload(k, c, f) {   // through your script (retried once), then straight from the FAA as a backup
+  var viaScript = function () { return chApi('api=chart&k=' + k + '&c=' + c + '&f=' + encodeURIComponent(f)).then(function (d) {
+    if (d.error || !d.b64) throw new Error('script: ' + (d.error || 'no file')); return b64ToBytes(d.b64); }); };
+  var direct = function () { var u = k === 'cs' ? 'https://aeronav.faa.gov/afd/' + c + '/' + f : 'https://aeronav.faa.gov/d-tpp/' + c + '/' + f;
+    return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) throw new Error('FAA ' + r.status); return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); }); };
+  var errs = [];
+  return viaScript().catch(function (e) { errs.push(e.message); return new Promise(function (ok) { setTimeout(ok, 800); }).then(viaScript); })
+    .catch(function (e) { errs.push(e.message); return direct(); })
+    .catch(function (e) { errs.push('direct: ' + e.message); throw new Error('Could not download ' + f + ' (' + errs.join('; ') + ')'); });
+}
 function chPdf(k, c, f, saveOnly) {   // bytes of one chart: saved copy first, then download (and save it)
   var key = chKey(k, c, f);
   return caches.open(CHART_CACHE).then(function (cache) {
     return cache.match(key).then(function (hit) {
       if (hit) return saveOnly ? true : hit.arrayBuffer();
       if (!API || !TOKEN || !navigator.onLine) throw new Error('Not saved on this phone, and no internet');
-      return chApi('api=chart&k=' + k + '&c=' + c + '&f=' + encodeURIComponent(f)).then(function (d) {
-        if (d.error || !d.b64) throw new Error(d.error || 'no file');
-        var bytes = b64ToBytes(d.b64);
-        return cache.put(key, new Response(new Blob([bytes], { type: 'application/pdf' }))).then(function () { return saveOnly ? true : bytes.buffer; });
+      return chDownload(k, c, f).then(function (bytes) {
+        return cache.put(key, new Response(new Blob([bytes], { type: 'application/pdf' }))).catch(function () {}).then(function () { return saveOnly ? true : bytes.buffer; });
       });
     });
   });
@@ -1097,7 +1105,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v22') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v23') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
@@ -1141,7 +1149,20 @@ function checkLink() {
         (d.error === 'not authorized' ? '<br>The key does not match: open the map from the app (Map tab > Open moving map) once.' : '');
       return fetch(API + '?api=tfrs&t=' + TOKEN + '&b=37,-83,40,-79').then(function (r) { return r.json(); }).then(function (t) {
         o.innerHTML += '<br>' + (t.list ? '<b style="color:#1a7f37">TFRs OK</b> (' + t.count + ' in the US, ' + t.detailed + ' near WV with times)' : '<b style="color:#c00">TFRs: ' + (t.error || 'no answer') + '</b>');
-      }).catch(function () { o.innerHTML += '<br><b style="color:#c00">TFRs: no answer</b>'; });
+      }).catch(function (e) { o.innerHTML += '<br><b style="color:#c00">TFRs: ' + e.message + '</b>'; }).then(function () {
+        return fetch(API + '?api=charts&t=' + TOKEN + '&id=KCRW').then(function (r) { return r.json(); }).then(function (c) {
+          if (c.error || !c.charts) { o.innerHTML += '<br><b style="color:#c00">Chart list: ' + (c.error || 'no answer') + '</b>'; return; }
+          var apd = c.charts.filter(function (x) { return x.c === 'APD'; })[0] || c.charts[0];
+          o.innerHTML += '<br><b style="color:#1a7f37">Chart list OK</b> (' + c.charts.length + ' for KCRW, cycle ' + c.cycle + ')';
+          var t0 = Date.now();
+          return fetch(API + '?api=chart&t=' + TOKEN + '&k=tpp&c=' + c.cycle + '&f=' + encodeURIComponent(apd.f)).then(function (r) { return r.text().then(function (x) { return { st: r.status, x: x }; }); })
+            .then(function (r) { var j = null; try { j = JSON.parse(r.x); } catch (e) {}
+              o.innerHTML += '<br>' + (j && j.b64 ? '<b style="color:#1a7f37">Chart download OK</b> (' + Math.round(j.size / 1024) + ' KB in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)' : '<b style="color:#c00">Chart download: status ' + r.st + ', ' + (j ? (j.error || 'no file') : r.x.slice(0, 120).replace(/</g, '&lt;')) + '</b>'); })
+            .catch(function (e) { o.innerHTML += '<br><b style="color:#c00">Chart download: ' + e.message + '</b>'; })
+            .then(function () { return fetch('https://aeronav.faa.gov/d-tpp/' + c.cycle + '/' + apd.f, { mode: 'cors' }).then(function (r) { o.innerHTML += '<br>Direct from FAA: ' + (r.ok ? '<b style="color:#1a7f37">OK</b>' : 'status ' + r.status); })
+              .catch(function (e) { o.innerHTML += '<br>Direct from FAA: blocked (' + e.message + '), normal'; }); });
+        }).catch(function (e) { o.innerHTML += '<br><b style="color:#c00">Chart list: ' + e.message + '</b>'; });
+      });
     });
   }).catch(function (e) { o.innerHTML = 'Using deployment ID ending in <b>…' + dep.slice(-8) + '</b><br><b style="color:#c00">Could not reach it: ' + e.message + '</b>'; });
 }
