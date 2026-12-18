@@ -76,7 +76,7 @@ var FS = 'precision highp float;varying vec3 vN;varying vec3 vP;varying float vD
   'if(e<1.0)c=vec3(0.13,0.27,0.48);' +
   'if(taws>0.5){float dz=e-acAlt;if(dz>-30.5)c=vec3(0.86,0.12,0.10);else if(dz>-305.0)c=mix(vec3(0.90,0.78,0.10),c,0.25);}' +
   'float L=0.42+0.7*max(dot(normalize(vN),normalize(vec3(-0.45,0.55,0.70))),0.0);c*=L;' +
-  'vec2 g=abs(fract(vP.xy/1000.0+0.5)-0.5)*1000.0;float w=max(vD*0.0012,3.0);float gl1=1.0-smoothstep(w,w*2.0,min(g.x,g.y));c=mix(c,c*0.72,gl1*(1.0-smoothstep(4000.0,15000.0,vD)));}' +
+  'vec2 g=abs(fract(vP.xy/1000.0)-0.5)*1000.0;float w=max(vD*0.0012,3.0);float gl1=1.0-smoothstep(w,w*2.0,min(g.x,g.y));c=mix(c,c*0.72,gl1*smoothstep(250.0,1200.0,vD)*(1.0-smoothstep(4000.0,15000.0,vD)));}' +
   'vec3 haze=vec3(0.62,0.70,0.78);float f=smoothstep(far*0.35,far*0.92,vD);c=mix(c,haze,f);' +
   'gl_FragColor=vec4(c,1.0-smoothstep(far*0.92,far,vD));}';
 function initGL() {
@@ -117,6 +117,14 @@ function elevAt(lat, lon) {
   var px = Math.min(255, Math.max(0, (fx - Math.floor(fx)) * 256)), py = Math.min(255, Math.max(0, (fy - Math.floor(fy)) * 256));
   var x0 = Math.floor(px), y0 = Math.floor(py), x1 = Math.min(255, x0 + 1), y1 = Math.min(255, y0 + 1), ax = px - x0, ay = py - y0, h = t.h;
   return (h[y0 * 256 + x0] * (1 - ax) + h[y0 * 256 + x1] * ax) * (1 - ay) + (h[y1 * 256 + x0] * (1 - ax) + h[y1 * 256 + x1] * ax) * ay;
+}
+// height of the drawn terrain surface (the coarse mesh), so the eye never ends up inside a hill
+function meshElevAt(lat, lon) {
+  var n = Math.pow(2, TZ), fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(lat * D2R) + 1 / Math.cos(lat * D2R)) / Math.PI) / 2 * n;
+  var t = tiles[tileKey(Math.floor(fx), Math.floor(fy))]; if (!t || t.state !== 'ready') return null;
+  var gx = (fx - Math.floor(fx)) * 256 / STEP, gy = (fy - Math.floor(fy)) * 256 / STEP, i0 = Math.floor(gx), j0 = Math.floor(gy), ax = gx - i0, ay = gy - j0;
+  var H = function (i, j) { return t.h[Math.min(255, j * STEP) * 256 + Math.min(255, i * STEP)]; };
+  return Math.max(H(i0, j0), H(i0 + 1, j0), H(i0, j0 + 1), H(i0 + 1, j0 + 1)) * 0.5 + ((H(i0, j0) * (1 - ax) + H(i0 + 1, j0) * ax) * (1 - ay) + (H(i0, j0 + 1) * (1 - ax) + H(i0 + 1, j0 + 1) * ax) * ay) * 0.5;
 }
 function buildMesh(t) {
   if (!O || !gl) return;
@@ -356,8 +364,10 @@ function frame() {
   if (wantTrk != null) { var dd = ((wantTrk - V.trk + 540) % 360) - 180; V.trk = (V.trk + dd * 0.25 + 360) % 360; }
   var altM = st && st.alt != null ? st.alt / FT : null, elev = st ? elevAt(st.lat, st.lon) : null;
   var nearApt = st ? nearestAptNm(st.lat, st.lon) < 3 : false;   // no red and yellow terrain close to an airport (the runway would turn red on short final)
-  var camZ = altM != null ? altM : (elev != null ? elev + 2 : 300);
-  if (elev != null && camZ < elev + 2) camZ = elev + 2;   // never underground (GPS altitude can be low)
+  var floorZ = null;
+  if (st) { var me2 = meshElevAt(st.lat, st.lon); floorZ = Math.max(elev == null ? -1e9 : elev, me2 == null ? -1e9 : me2); if (floorZ < -1e8) floorZ = null; }
+  var camZ = altM != null ? altM : (floorZ != null ? floorZ + 4 : 300);
+  if (floorZ != null && camZ < floorZ + 4) camZ = floorZ + 4;   // never inside the ground (GPS altitude can be low, or missing on a computer)
   var dip = Math.acos(R_EARTH / (R_EARTH + Math.max(0, camZ - (elev || 0)))) / D2R;
   drawBg(V.pitch, V.roll, dip);
   if (gl && O && st) {
