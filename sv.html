@@ -13,7 +13,7 @@
   #bar{position:fixed;top:calc(6px + env(safe-area-inset-top));right:6px;display:flex;gap:6px;z-index:5}
   #bar button{background:rgba(30,30,30,.85);color:#fff;border:1px solid #555;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:600}
   #bar button.on{background:#0A84FF;border-color:#0A84FF}
-  #note{position:fixed;left:6px;top:calc(6px + env(safe-area-inset-top));z-index:5;color:#FFD60A;font-size:11px;font-weight:700;background:rgba(0,0,0,.55);padding:3px 6px;border-radius:5px;pointer-events:none}
+  #note{position:fixed;left:6px;top:calc(48px + env(safe-area-inset-top));z-index:5;color:#FFD60A;font-size:11px;font-weight:700;background:rgba(0,0,0,.55);padding:3px 6px;border-radius:5px;pointer-events:none}
   #msg{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:6;color:#fff;background:rgba(0,0,0,.75);padding:6px 10px;border-radius:8px;font-size:13px;display:none;max-width:90%;text-align:center}
   #help{position:fixed;inset:0;background:rgba(0,0,0,.92);color:#ddd;z-index:9;display:none;overflow:auto;padding:18px;font-size:14px;line-height:1.45}
   #help h2{color:#fff;margin:4px 0 10px}#help b{color:#fff}
@@ -29,6 +29,8 @@
 <div id="note">GPS DERIVED</div>
 <div id="bar">
   <button onclick="location.href='map.html'">Map</button>
+  <button id="bTilt" onclick="toggleTilt()">Tilt</button>
+  <button id="bLevel" style="display:none" onclick="levelTilt()">Level</button>
   <button id="bDemo" onclick="toggleDemo()">Demo</button>
   <button onclick="saveTerrain()">Save terrain</button>
   <button onclick="$('help').style.display='block'">?</button>
@@ -41,6 +43,7 @@
   <p><b>Important: the bank and pitch are not an attitude indicator.</b> A phone cannot sense attitude in a coordinated turn. Bank is worked out from how fast your track is turning, and pitch from your climb or descent angle. Both lag the airplane by a second or two and are wrong in a slip or a skid. Never use this display to control the airplane. A real attitude source (an AHRS receiver) would be needed for that.</p>
   <p><b>TERRAIN</b> appears in amber when your path is predicted to come within 500 ft of the ground in the next 60 seconds, and in red within 100 ft in the next 30 seconds. It is turned off within 2 nm of an airport. This is an awareness aid, not a certified terrain warning system.</p>
   <p><b>No signal in flight?</b> Tap <b>Save terrain</b> on the ground before you go. It saves the terrain along your route and around where you are. Terrain you have already looked at is saved too.</p>
+  <p><b>Tilt</b> (off unless you turn it on) makes the picture follow the phone's own tilt sensor instead of GPS, and on the ground the heading follows the phone's compass. Mount or hold the phone the way you will use it and tap <b>Level</b> to set straight and level. This is good for seeing it work on the ground, but <b>in flight the phone feels a coordinated turn as level</b>, so in a turn it will show wings level or the wrong bank. The corner tag says PHONE TILT while it is on. Turn it off for flight.</p>
   <p><b>Demo</b> flies a practice approach to KCRW runway 23 so you can see it working on the ground.</p>
   <button onclick="$('help').style.display='none'">Close</button>
 </div>
@@ -287,6 +290,48 @@ function saveTerrain() {
   for (var w = 0; w < 4; w++) next();
 }
 
+/* ---------- optional: the phone's own tilt sensor (ground use; wrong in coordinated turns) ---------- */
+var TILT = { on: false, ok: false, pitch: 0, roll: 0, p0: recall('svP0', 0), r0: recall('svR0', 0), hdg: null, g: null };
+function saveK(k, v) { try { localStorage.setItem('n2880l_map_' + k, JSON.stringify(v)); } catch (e) {} }
+function onMotion(e) {
+  var a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  var ang = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * D2R;
+  var sx = a.x * Math.cos(ang) - a.y * Math.sin(ang), sy = a.x * Math.sin(ang) + a.y * Math.cos(ang), sz = a.z;
+  if (/iPhone|iPad/.test(navigator.userAgent)) { sx = -sx; sy = -sy; sz = -sz; }   // iPhone reports the opposite sign
+  var g = TILT.g; TILT.g = g ? [g[0] * 0.8 + sx * 0.2, g[1] * 0.8 + sy * 0.2, g[2] * 0.8 + sz * 0.2] : [sx, sy, sz]; g = TILT.g;
+  TILT.roll = Math.atan2(-g[0], Math.hypot(g[1], g[2])) / D2R;
+  TILT.pitch = Math.atan2(-g[2], g[1]) / D2R;
+  TILT.ok = true;
+}
+function onOrient(e) {
+  var h = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+  if (h != null) { var ang = (screen.orientation && screen.orientation.angle) || 0; TILT.hdg = (h + ang + 360) % 360; }
+}
+function tiltListen(on) {
+  var f = on ? 'addEventListener' : 'removeEventListener';
+  window[f]('devicemotion', onMotion); window[f]('deviceorientationabsolute', onOrient); window[f]('deviceorientation', onOrient);
+}
+function setTilt(on) {
+  TILT.on = on; saveK('svTilt', on); tiltListen(on);
+  $('bTilt').classList.toggle('on', on); $('bLevel').style.display = on ? '' : 'none';
+  $('note').textContent = on ? 'PHONE TILT: NOT FOR FLIGHT' : 'GPS DERIVED';
+  if (!on) { TILT.ok = false; TILT.hdg = null; }
+}
+function toggleTilt() {
+  if (TILT.on) { setTilt(false); msg('Tilt off. Bank and pitch come from GPS again.'); return; }
+  var ask = window.DeviceMotionEvent && DeviceMotionEvent.requestPermission;   // iPhone asks first
+  (ask ? DeviceMotionEvent.requestPermission() : Promise.resolve('granted')).then(function (r) {
+    if (r !== 'granted') { msg('The phone did not allow the motion sensor.'); return; }
+    setTilt(true); msg('Tilt on. Hold the phone how you will use it and tap Level.', 5000);
+    setTimeout(function () { if (TILT.on && !TILT.ok) msg('No tilt sensor reading from this phone or browser.', 6000); }, 2500);
+  }).catch(function (e) { msg('Motion sensor: ' + e.message); });
+}
+function levelTilt() {
+  if (!TILT.ok) { msg('No tilt reading yet.'); return; }
+  TILT.p0 = TILT.pitch; TILT.r0 = TILT.roll; saveK('svP0', TILT.p0); saveK('svR0', TILT.r0); msg('Level set.');
+}
+if (recall('svTilt', false) && !(window.DeviceMotionEvent && DeviceMotionEvent.requestPermission)) setTilt(true);
+
 /* ---------- drawing ---------- */
 var bg = $('bg'), hud = $('hud'), bx = bg.getContext('2d'), hx = hud.getContext('2d'), DPR = 1, Wd = 0, Ht = 0, FOVY = 34;
 function resize() {
@@ -302,10 +347,13 @@ function frame() {
   var st = nowState();
   var air = st && st.gs > 35;
   var tPitch = air ? Math.atan2(st.vs / 60 * 0.3048, st.gs * 0.514444) / D2R : 0;
-  var tRoll = air ? Math.atan(st.gs * 0.514444 * st.rate * D2R / 9.81) / D2R : 0;
-  tRoll = Math.max(-60, Math.min(60, tRoll)); tPitch = Math.max(-20, Math.min(20, tPitch));
-  V.pitch += (tPitch - V.pitch) * 0.08; V.roll += (tRoll - V.roll) * 0.08;
-  if (st) { var dd = ((st.trk - V.trk + 540) % 360) - 180; V.trk = (V.trk + dd * 0.25 + 360) % 360; }
+  var tRoll = air ? Math.atan(st.gs * 0.514444 * st.rate * D2R / 9.81) / D2R : 0, k8 = 0.08;
+  if (TILT.on && TILT.ok) { tPitch = TILT.pitch - TILT.p0; tRoll = TILT.roll - TILT.r0; k8 = 0.3; }
+  tRoll = Math.max(-60, Math.min(60, tRoll)); tPitch = Math.max(-25, Math.min(25, tPitch));
+  V.pitch += (tPitch - V.pitch) * k8; V.roll += (tRoll - V.roll) * k8;
+  var wantTrk = st ? st.trk : null;
+  if (TILT.on && TILT.hdg != null && (!st || st.gs < 5)) wantTrk = TILT.hdg;   // parked: point where the phone points
+  if (wantTrk != null) { var dd = ((wantTrk - V.trk + 540) % 360) - 180; V.trk = (V.trk + dd * 0.25 + 360) % 360; }
   var altM = st && st.alt != null ? st.alt / FT : null, elev = st ? elevAt(st.lat, st.lon) : null;
   var nearApt = st ? nearestAptNm(st.lat, st.lon) < 3 : false;   // no red and yellow terrain close to an airport (the runway would turn red on short final)
   var camZ = altM != null ? altM : (elev != null ? elev + 2 : 300);
@@ -367,7 +415,7 @@ function drawHud(st, elev, air) {
   c.beginPath(); c.arc(0, 0, rr, (-90 - 60) * D2R, (-90 + 60) * D2R); c.stroke();
   [-60, -45, -30, -20, -10, 10, 20, 30, 45, 60].forEach(function (a) { var L = Math.abs(a) === 30 || Math.abs(a) === 60 ? 14 : 8; c.save(); c.rotate(a * D2R); c.beginPath(); c.moveTo(0, -rr); c.lineTo(0, -rr - L); c.stroke(); c.restore(); });
   c.beginPath(); c.moveTo(0, -rr - 2); c.lineTo(-8, -rr - 14); c.lineTo(8, -rr - 14); c.closePath(); c.fill();   // zero mark
-  c.rotate(-V.roll * D2R); c.fillStyle = air ? '#fff' : '#888';
+  c.rotate(-V.roll * D2R); c.fillStyle = air || TILT.on ? '#fff' : '#888';
   c.beginPath(); c.moveTo(0, -rr + 2); c.lineTo(-9, -rr + 16); c.lineTo(9, -rr + 16); c.closePath(); c.fill();
   c.restore();
   // airplane symbol (fixed)
