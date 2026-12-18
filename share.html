@@ -27,7 +27,7 @@
 <body>
 <div id="map"></div>
 <div class="card">
-  <div class="top"><div><div class="brand">FOLLOWING ON <b>FlightDeck <span>IQ</span></b></div><div class="tail">N2880L</div></div><div id="badge" class="badge ground">LOADING</div></div>
+  <div class="top"><div><div class="brand">FOLLOWING ON <b>FlightDeck <span>IQ</span></b></div><div class="tail" id="tail">N2880L</div></div><div id="badge" class="badge ground">LOADING</div></div>
   <div class="route" id="route"></div>
   <div class="grid">
     <div><b id="alt">—</b><span>Altitude ft</span></div>
@@ -50,9 +50,35 @@ function icon(rot) {
 function nm(a, b) { var k = Math.PI / 180, x = (b[1] - a[1]) * Math.cos((a[0] + b[0]) / 2 * k); return Math.sqrt(x * x + Math.pow(b[0] - a[0], 2)) * 60; }
 function tm(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—'; }
 function ago(ms) { var m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' hr ago'; }
+/* Direct mode (links from the Android app): the tail, Mode S hex and route ride in the link itself,
+   and the position comes straight from the free ADS-B networks, no server needed.
+   #tail=N2880L&hex=a2ee16&dep=KUSW&dest=60J&depart=<ms>&eta=<ms>&pts=lat,lon;lat,lon */
+var FEEDS = ['https://api.adsb.lol/v2/hex/', 'https://opendata.adsb.fi/api/v2/hex/', 'https://api.airplanes.live/v2/hex/'];
+var lastPos = null;
+function feed(i, hex) {
+  if (i >= FEEDS.length) return Promise.reject(new Error('no feed'));
+  return fetch(FEEDS[i] + hex).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (j) { var a = (j.ac || j.aircraft || [])[0]; return a || null; })
+    .catch(function () { return feed(i + 1, hex); });
+}
+function direct() {
+  var pts = (hp.pts || '').split(';').map(function (p) { var q = p.split(','); return { lat: +q[0], lon: +q[1] }; }).filter(function (p) { return isFinite(p.lat) && isFinite(p.lon) && p.lat; });
+  var r = pts.length ? { dep: hp.dep || '', dest: hp.dest || '', depart: +hp.depart || null, eta: +hp.eta || null, points: pts } : null;
+  return feed(0, String(hp.hex).toLowerCase()).then(function (a) {
+    if (a && a.lat != null) {
+      var air = a.alt_baro !== 'ground' && (a.gs || 0) > 35;
+      lastPos = { lat: a.lat, lon: a.lon, alt: typeof a.alt_baro === 'number' ? a.alt_baro : null, gs: a.gs, track: a.track || a.true_heading || 0, t: Date.now() - (a.seen_pos || a.seen || 0) * 1000, air: air };
+    }
+    return { airborne: !!(lastPos && lastPos.air && Date.now() - lastPos.t < 300000), pos: lastPos, route: r };
+  }, function () { return { airborne: false, pos: lastPos, route: r, offline: true }; });
+}
+if (hp.tail) { $('tail').textContent = hp.tail; document.title = 'Follow ' + hp.tail + ' · FlightDeck IQ'; }
 function load() {
-  if (!hp.api || !hp.s) { document.body.insertAdjacentHTML('beforeend', '<div class="err">This link is incomplete. Ask Shane to send it again.</div>'); return; }
-  fetch(hp.api + '?api=track&s=' + hp.s).then(function (r) { return r.json(); }).then(function (d) {
+  if (hp.hex) { direct().then(show); return; }
+  if (!hp.api || !hp.s) { document.body.insertAdjacentHTML('beforeend', '<div class="err">This link is incomplete. Ask the pilot to send it again.</div>'); return; }
+  fetch(hp.api + '?api=track&s=' + hp.s).then(function (r) { return r.json(); }).then(show).catch(function () { $('upd').textContent = 'Could not reach the tracker. Trying again…'; });
+}
+function show(d) {
     if (d.error) { document.body.insertAdjacentHTML('beforeend', '<div class="err">' + d.error + '</div>'); return; }
     $('badge').textContent = d.airborne ? 'IN THE AIR' : 'ON THE GROUND'; $('badge').className = 'badge ' + (d.airborne ? 'air' : 'ground');
     var r = d.route;
@@ -74,8 +100,11 @@ function load() {
       $('upd').textContent = (d.airborne ? 'Position ' : 'Last seen ') + ago(d.pos.t) + '. Updates every 20 seconds. Tracking from public ADS-B receivers can drop out at low altitude.';
       if (!fitted) { fitted = true; if (routeLine) map.fitBounds(routeLine.getBounds().extend(here), { padding: [40, 40], paddingBottomRight: [40, 200] }); else map.setView(here, 9); }
       else if (d.airborne) map.panTo(here);
-    } else if (!fitted && routeLine) { fitted = true; map.fitBounds(routeLine.getBounds(), { padding: [40, 40] }); }
-  }).catch(function () { $('upd').textContent = 'Could not reach the tracker. Trying again…'; });
+    } else {
+      if (!fitted && routeLine) { fitted = true; map.fitBounds(routeLine.getBounds(), { padding: [40, 40], paddingBottomRight: [40, 200] }); }
+      $('eta').textContent = r ? tm(r.eta) : '—';
+      $('upd').textContent = d.offline ? 'Could not reach the tracker. Trying again…' : 'Not seen by the ADS-B network yet. The airplane shows up once it is flying and in range of a receiver.';
+    }
 }
 load(); setInterval(load, 20000);
 </script>
