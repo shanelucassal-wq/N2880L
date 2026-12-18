@@ -66,7 +66,7 @@
   #plateBar{position:absolute;left:8px;right:8px;bottom:70px;z-index:1002;display:none;background:rgba(14,17,22,.96);border:1px solid #2F8CFF;border-radius:12px;padding:6px;color:#E9ECF1}
   #plateBar .t{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:800}#pbTitle{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #plateBar button{border:1px solid #3A4352;border-radius:8px;padding:6px 9px;font-weight:800;font-size:12px;background:#1E2430;color:#E9ECF1}
-  #pbWrap{position:relative;margin-top:5px;background:#fff;border-radius:6px;overflow:hidden;max-height:24vh}#pbImg canvas{display:block}
+  #pbWrap{margin-top:5px;background:#fff;border-radius:6px;overflow-x:auto;overflow-y:hidden;text-align:center}#pbImg{position:relative;display:inline-block}#pbImg canvas{display:block;height:22vh;width:auto}
   #pbMark{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#FF00D4;box-shadow:0 0 0 1px #fff;display:none}
   #pbMark:after{content:'';position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:10px solid #FF00D4}
   #pbMsg{font-size:11px;color:#FFB340;margin-top:3px}
@@ -93,7 +93,7 @@
   <button id="vNightB" class="vbtn" onclick="toggleNight()">Night</button><button id="vOnMap" class="vbtn" style="display:none" onclick="plateFromViewer()">On map</button></div>
   <div id="vMap"></div><div id="vWarn"></div><div id="vMsg"></div></div>
 <div id="plateBar"><div class="t"><span id="pbTitle"></span><button onclick="plateFull()">Full plate</button><button onclick="togglePlate()">Hide</button></div>
-  <div id="pbWrap"><div id="pbImg"></div><div id="pbMark"></div></div><div id="pbMsg"></div></div>
+  <div id="pbWrap"><div id="pbImg"></div></div><div id="pbMsg"></div></div>
 <div id="devBar"><div style="font-size:10px;margin-bottom:2px;text-shadow:0 0 3px #000">GP</div><div id="devScale"><i style="top:6%"></i><i style="top:27%"></i><b></b><i style="top:69%"></i><i style="top:90%"></i><div id="devPtr"></div></div>
   <div id="devTxt"></div><div id="devInfo"></div></div>
 <div id="gndChip"><span id="gndChipT">GROUND</span><button onclick="gndDiagram()">FAA diagram</button><button style="background:#3A4352;color:#fff" onclick="toggleGround()">✕</button></div>
@@ -141,6 +141,8 @@
   <button class="sec" onclick="clearTiles()">Delete saved charts</button>
   <button class="sec" onclick="clearCharts()">Delete saved airport charts</button>
   <button class="sec" onclick="checkLink()">Check connection</button>
+  <div style="font-size:12px;color:#333;margin-top:8px">GPS altitude correction <input id="biasIn" type="number" step="10" style="width:70px;font-size:14px;padding:4px" onchange="setBias(this.value)"> ft
+    <span id="biasSrc" style="color:#666"></span><br><span style="color:#666">Android GPS reads about 110 ft low around WV. Learned by itself while parked at an airport; type a number to set it yourself, or clear it to go back to automatic.</span></div>
   <div id="linkOut" style="font-size:12px;color:#333;margin-top:8px;word-break:break-all"></div>
   <button class="sec" onclick="hidePanel()">Close</button>
 </div>
@@ -596,7 +598,8 @@ function onFix(pos) {
   var c = pos.coords, now = [c.latitude, c.longitude];
   var gs = c.speed != null ? c.speed * 1.94384 : (lastFix ? nmBetween(lastFix.p, now) / ((pos.timestamp - lastFix.t) / 3600000) : 0);
   var trk = c.heading != null && !isNaN(c.heading) && gs > 5 ? c.heading : (lastFix && nmBetween(lastFix.p, now) > 0.006 ? brg(lastFix.p, now) : (me ? me.trk : 0));
-  me = { lat: now[0], lon: now[1], gs: gs, trk: trk, alt: c.altitude != null ? c.altitude * 3.28084 : null, t: pos.timestamp };
+  var rawAlt = c.altitude != null ? c.altitude * 3.28084 : null;   // phones (Android) give GPS height, not sea level: corrected below
+  me = { lat: now[0], lon: now[1], gs: gs, trk: trk, rawAlt: rawAlt, alt: rawAlt == null ? null : rawAlt + (recall('gpsBias', null) || 0), t: pos.timestamp };
   if (!lastFix || nmBetween(lastFix.p, now) > 0.006) lastFix = { p: now, t: pos.timestamp };
   if (gs < 20 && me.alt != null) { groundRef = me.alt; store('groundRef', groundRef); }
   var hdg = (gs < 5 && compass != null) ? compass : trk;
@@ -1354,7 +1357,16 @@ function buildPlate(app) {
             if (Math.abs(den) > 1e-6) { var b1 = (n * sxy - sx * sy) / den, b0 = (sy - b1 * sx) / n; profInfo = { b0: b0, b1: b1, pts: pairs.length }; }
           }
         }
-        var profCanvas = prof ? cropCanvas(cv, 0, prof.y0, cv.width, prof.y1 - prof.y0) : null;
+        var profX0 = 0, profW = cv.width;
+        if (prof) {   // the profile view is the widest box between full height lines in that band
+          var pd = cv.getContext('2d').getImageData(0, prof.y0, cv.width, prof.y1 - prof.y0).data, ph2 = prof.y1 - prof.y0, vcols = [];
+          for (var vx = 0; vx < cv.width; vx++) { var dk = 0; for (var vy = 0; vy < ph2; vy++) { var q = (vy * cv.width + vx) * 4; if (pd[q] + pd[q + 1] + pd[q + 2] < 300) dk++; } if (dk > ph2 * 0.85) vcols.push(vx); }
+          var edges = [0].concat(vcols).concat([cv.width - 1]), best = [0, cv.width];
+          for (var ei = 1; ei < edges.length; ei++) if (edges[ei] - edges[ei - 1] > best[1] - best[0]) best = [edges[ei - 1] + 1, edges[ei]];
+          if (best[1] - best[0] > cv.width * 0.3) { profX0 = best[0]; profW = best[1] - best[0]; }
+          if (profInfo) profInfo.b0 -= profX0;
+        }
+        var profCanvas = prof ? cropCanvas(cv, profX0, prof.y0, profW, prof.y1 - prof.y0) : null;
         return { app: app, geo: geo, tiles: tiles, rw: rw, gpa: gpa, tch: tch == null ? 50 : tch, tdze: tdze, prof: profCanvas, profInfo: profInfo, checked: !!(rw && plan) };
       });
     });
@@ -1406,7 +1418,7 @@ function plateShow(app) {
       plateHide(true); plate.data = d; plate.on = true; plate.layer = new PlateOverlay(d.tiles).addTo(map);
       $('bPlate').classList.add('on'); $('plateBar').style.display = 'block';
       $('pbTitle').textContent = app.apt + ' ' + app.n + (app.c !== tppCycleNow().id ? ' · OUT OF DATE' : '');
-      $('pbImg').innerHTML = ''; if (d.prof) { d.prof.style.width = '100%'; d.prof.style.display = 'block'; $('pbImg').appendChild(d.prof); }
+      $('pbImg').innerHTML = '<div id="pbMark"></div>'; if (d.prof) $('pbImg').insertBefore(d.prof, $('pbMark'));
       $('pbMsg').textContent = !d.rw ? 'No runway in this approach name: plan view only (no glidepath bar).' : !d.gpa ? 'No glidepath angle found on this plate: plan view only.' : '';
       updatePlate();
     }).catch(function (e) { $('pbMsg').textContent = e.message; }).then(function () { plate.loading = false; });
@@ -1423,7 +1435,7 @@ function togglePlate() {
 }
 function updatePlate() {
   var d = plate.data; if (!plate.on || !d || !me) return;
-  var alt = me.alt == null ? null : me.alt + (gpsBias || 0);
+  var alt = me.alt;
   if (!d.rw || !d.gpa) { $('devBar').style.display = 'none'; return; }
   var a = alongTrack([me.lat, me.lon], d.rw), tdze = d.tdze != null ? d.tdze : (aptElev(d.app.apt) || 0);
   var gpAlt = tdze + d.tch + a.d * 6076.12 * Math.tan(d.gpa * Math.PI / 180), dev = alt == null ? null : alt - gpAlt;
@@ -1436,7 +1448,8 @@ function updatePlate() {
     $('devInfo').innerHTML = 'GP ' + Math.round(gpAlt / 10) * 10 + '<br>' + a.d.toFixed(1) + ' nm' + (gpsBias == null ? '<br><b style="color:#FF9F0A">GPS alt not calibrated</b>' : '');
   }
   var mk = $('pbMark');
-  if (d.profInfo && d.prof && a.d > -0.5 && a.d < 20) { var x = d.profInfo.b0 + d.profInfo.b1 * a.d; mk.style.display = 'block'; mk.style.left = (x / d.prof.width * 100) + '%'; } else mk.style.display = 'none';
+  if (mk && d.profInfo && d.prof && a.d > -0.5 && a.d < 20) { var x = d.profInfo.b0 + d.profInfo.b1 * a.d; mk.style.display = 'block'; mk.style.left = (x / d.prof.width * 100) + '%';
+    var w = $('pbWrap'), px = x / d.prof.width * d.prof.offsetWidth; if (w.scrollWidth > w.clientWidth) w.scrollLeft = px - w.clientWidth / 2; } else if (mk) mk.style.display = 'none';
 }
 function aptElev(id) { if (!usApts) return null; var k = String(id).toUpperCase(), a = usApts.filter(function (x) { return x[0] === k || x[0] === 'K' + k || 'K' + x[0] === k; })[0]; return a ? a[6] : null; }
 function setExpApp(apt, k, c, f, n) { store('expApp', { apt: apt, k: k, c: c, f: f, n: n, set: Date.now() }); plate.userOff = false; drawChartList(); setStatus('Expected approach: ' + apt + ' ' + n); }
@@ -1446,7 +1459,8 @@ function checkPlate() {
   if (!me) return; updatePlate();
   if (Date.now() - plateChecked < 5000) return; plateChecked = Date.now();
   // learn the GPS altitude error while sitting still at a known airport
-  if (gnd.on && gnd.apt && me.gs < 5 && me.alt != null) { var el = aptElev(gnd.apt.id); if (el != null) { var b = el - me.alt; gpsBias = gpsBias == null ? b : gpsBias * 0.8 + b * 0.2; store('gpsBias', gpsBias); } }
+  if (gnd.on && !gnd.manual && gnd.apt && me.gs < 3 && me.rawAlt != null && !recall('gpsBiasManual', false) && nmBetween([me.lat, me.lon], [gnd.apt.lat, gnd.apt.lon]) < 1) {
+    var el = aptElev(gnd.apt.id); if (el != null) { var b = el - me.rawAlt; if (Math.abs(b) < 400) { gpsBias = gpsBias == null ? b : gpsBias * 0.8 + b * 0.2; store('gpsBias', Math.round(gpsBias)); showBias(); } } }
   var e = recall('expApp', null);
   if (e && e.set && Date.now() - e.set > 36 * 3600000) e = null;   // a pick from an earlier day does not count
   var dest = e ? e.apt : (route && route.points && route.points.length ? route.points[route.points.length - 1].id : null);
@@ -1515,7 +1529,7 @@ function saveTiles(urls, label) {
     function next() {
       if (i >= urls.length) return;
       var u = urls[i++];
-      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v28') : Promise.resolve(cache);
+      var target = /services6\.arcgis\.com/.test(u) ? caches.open('n2880l-aero-v1') : /us-(roads|cities)\.json/.test(u) ? caches.open('n2880l-shell-v29') : Promise.resolve(cache);
       target.then(function (c) { return c.match(u).then(function (hit) {
         if (hit && !/services6/.test(u)) return;
         return fetch(u, { mode: 'cors' }).then(function (r) { if (!r.ok) return; got++; return c.put(u, r); });
@@ -1574,7 +1588,10 @@ function checkLink() {
     });
   }).catch(function (e) { o.innerHTML = 'Using deployment ID ending in <b>…' + dep.slice(-8) + '</b><br><b style="color:#c00">Could not reach it: ' + e.message + '</b>'; });
 }
-function showPanel() { $('panel').style.display = 'block'; estimate(); }
+function showPanel() { $('panel').style.display = 'block'; estimate(); showBias(); }
+function showBias() { var b = recall('gpsBias', null), man = recall('gpsBiasManual', false); if ($('biasIn') && document.activeElement !== $('biasIn')) $('biasIn').value = b == null ? '' : Math.round(b);
+  if ($('biasSrc')) $('biasSrc').textContent = b == null ? '(not set yet)' : man ? '(set by you)' : '(learned on the ground)'; }
+function setBias(v) { if (v === '' || v == null) { store('gpsBias', null); store('gpsBiasManual', false); gpsBias = null; } else { gpsBias = Math.round(+v); store('gpsBias', gpsBias); store('gpsBiasManual', true); } showBias(); }
 function hidePanel() { $('panel').style.display = 'none'; }
 </script>
 </body>
