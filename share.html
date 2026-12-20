@@ -21,6 +21,13 @@
   .grid b{display:block;font-size:18px}.grid span{font-size:10px;color:#97A0AF;letter-spacing:.8px;text-transform:uppercase}
   .eta b{color:#2F8CFF}
   .fine{font-size:11px;color:#97A0AF;margin-top:10px}
+  .bell{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:12px;background:#2F8CFF;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+  .sheet{position:absolute;inset:0;z-index:3000;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center}
+  .sheet .in{background:#141922;border:1px solid #2B3240;border-radius:18px 18px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-width:520px;width:100%}
+  .sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:6px 0;color:#C5CDD8;font-size:14px;line-height:1.4}
+  .sheet a.btn{display:block;text-align:center;margin-top:10px;padding:11px;border-radius:12px;background:#222A36;color:#E9ECF1;text-decoration:none;font-weight:700;font-size:15px}
+  .sheet a.btn.main{background:#2F8CFF;color:#fff}
+  .sheet .step{font-size:12px;color:#97A0AF;letter-spacing:.8px;margin-top:14px}
   .err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:16px;z-index:2000;background:#0E1116}
 </style>
 </head>
@@ -36,7 +43,19 @@
     <div class="eta"><b id="eta">—</b><span>Lands about</span></div>
   </div>
   <div class="fine" id="upd"></div>
+  <button class="bell" id="bell" style="display:none" onclick="openSheet()">🔔 Get takeoff and landing alerts</button>
 </div>
+<div class="sheet" id="sheet" onclick="if(event.target===this)this.style.display='none'"><div class="in">
+  <h3>Takeoff and landing alerts</h3>
+  <p>Get a notice on this device when <b id="sTail">the airplane</b> takes off and lands, even when this map is closed. Alerts come through ntfy, a free notification app. No account needed.</p>
+  <div class="step">EASIEST: THE NTFY APP</div>
+  <p>1. Install ntfy: <a id="store" href="#" style="color:#2F8CFF">get it here</a>. 2. Come back and tap the button below.</p>
+  <a class="btn main" id="appLink" href="#">Turn on alerts in the ntfy app</a>
+  <div class="step">OR IN THIS BROWSER (COMPUTER OR ANDROID)</div>
+  <p>Open the page below, tap <b>Subscribe</b> if asked, then allow notifications. Keep the browser installed; it can be closed.</p>
+  <a class="btn" id="webLink" href="#" target="_blank" rel="noopener">Turn on alerts in this browser</a>
+  <a class="btn" href="#" onclick="document.getElementById('sheet').style.display='none';return false">Close</a>
+</div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 var hp = {}; location.hash.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) hp[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
@@ -72,6 +91,16 @@ function direct() {
     return { airborne: !!(lastPos && lastPos.air && Date.now() - lastPos.t < 300000), pos: lastPos, route: r };
   }, function () { return { airborne: false, pos: lastPos, route: r, offline: true }; });
 }
+/* Takeoff and landing alerts: the pilot's app pushes them to a private ntfy topic that rides in the link (#alerts=...). */
+if (/^[A-Za-z0-9_-]{8,64}$/.test(hp.alerts || '')) {
+  $('bell').style.display = 'block';
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  $('store').href = ios ? 'https://apps.apple.com/app/ntfy/id1625396347' : 'https://play.google.com/store/apps/details?id=io.heckel.ntfy';
+  $('appLink').href = 'ntfy://ntfy.sh/' + hp.alerts;
+  $('webLink').href = 'https://ntfy.sh/' + hp.alerts;
+  if (hp.tail) $('sTail').textContent = hp.tail;
+}
+function openSheet() { $('sheet').style.display = 'flex'; }
 if (hp.tail) { $('tail').textContent = hp.tail; document.title = 'Follow ' + hp.tail + ' · FlightDeck IQ'; }
 function load() {
   if (hp.hex) { direct().then(show); return; }
