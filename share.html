@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0E1116">
-<title>Follow N2880L · FlightDeck IQ</title>
+<title>Follow N2880L · FlyPro IQ</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
@@ -34,7 +34,7 @@
 <body>
 <div id="map"></div>
 <div class="card">
-  <div class="top"><div><div class="brand">FOLLOWING ON <b>FlightDeck <span>IQ</span></b></div><div class="tail" id="tail">N2880L</div></div><div id="badge" class="badge ground">LOADING</div></div>
+  <div class="top"><div><div class="brand">FOLLOWING ON <b>FlyPro <span>IQ</span></b></div><div class="tail" id="tail">N2880L</div></div><div id="badge" class="badge ground">LOADING</div></div>
   <div class="route" id="route"></div>
   <div class="grid">
     <div><b id="alt">—</b><span>Altitude ft</span></div>
@@ -101,7 +101,7 @@ if (/^[A-Za-z0-9_-]{8,64}$/.test(hp.alerts || '')) {
   if (hp.tail) $('sTail').textContent = hp.tail;
 }
 function openSheet() { $('sheet').style.display = 'flex'; }
-if (hp.tail) { $('tail').textContent = hp.tail; document.title = 'Follow ' + hp.tail + ' · FlightDeck IQ'; }
+if (hp.tail) { $('tail').textContent = hp.tail; document.title = 'Follow ' + hp.tail + ' · FlyPro IQ'; }
 function load() {
   if (hp.hex) { direct().then(show); return; }
   if (!hp.api || !hp.s) { document.body.insertAdjacentHTML('beforeend', '<div class="err">This link is incomplete. Ask the pilot to send it again.</div>'); return; }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0E1116">
-<title>FlightDeck IQ</title>
+<title>FlyPro IQ</title>
 <link rel="icon" href="icon.png">
 <style>
   html,body{margin:0;height:100%;background:#0E1116;color:#E9ECF1;font-family:-apple-system,"SF Pro Text",Roboto,Arial,sans-serif;overflow:hidden}
@@ -24,7 +24,7 @@
 <canvas id="radar"></canvas>
 <div class="center">
   <div class="logo">✈</div>
-  <h1>FlightDeck <span>IQ</span></h1>
+  <h1>FlyPro <span>IQ</span></h1>
   <div class="tail">N2880L · Dakota</div>
   <div class="msg" id="msg"><span class="dots">Getting your GPS position</span></div>
   <a id="skip" href="#">Open without GPS</a>
@@ -70,7 +70,7 @@ var PASS = location.search.replace(/^\?/, '').split('&').filter(function (kv) { 
 function go(q) { q = [q, PASS].filter(Boolean).join('&'); location.replace(APP_URL + (q ? (APP_URL.indexOf('?') >= 0 ? '&' : '?') + q : '')); }
 document.getElementById('skip').onclick = function (e) { e.preventDefault(); go(''); };
 var done = false;
-function finish(q) { if (done) return; done = true; document.getElementById('msg').innerHTML = '<span class="dots">Opening FlightDeck IQ</span>'; setTimeout(function () { go(q); }, 400); }
+function finish(q) { if (done) return; done = true; document.getElementById('msg').innerHTML = '<span class="dots">Opening FlyPro IQ</span>'; setTimeout(function () { go(q); }, 400); }
 if (APP_URL.indexOf('/exec') < 0) {
   document.getElementById('msg').textContent = 'Setup needed: paste your app link into this page (APP_URL).';
 } else if (navigator.geolocation) {
